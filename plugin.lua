@@ -1,4 +1,4 @@
-daukle.plugin{ api = 1, uses = { "provision", "artifact", "exec", "write", "read", "parse" },
+daukle.plugin{ api = 1, uses = { "provision", "artifact", "exec", "write", "read", "parse", "env" },
                exports = { "lib/jdks", "lib/launcher", "lib/entries" } }
 
 local jdks = daukle.require("lib/jdks")
@@ -65,7 +65,7 @@ local function run_class(context, main_class, run_args)
     for index = 1, #run_args do argv[#argv + 1] = run_args[index] end
   end
   argv[#argv + 1] = main_class
-  daukle.exec(root:tool(jdk_tools.executable(context.host.os, pick, "java")), argv)
+  jdk_tools.run_tool(root:tool(jdk_tools.executable(context.host.os, pick, "java")), argv)
 end
 
 daukle.task{
@@ -102,7 +102,7 @@ daukle.task{
     settings.append_args(argv, config.compileArgs, "compileArgs")
     argv[#argv + 1] = jdk_tools.source_argfile(paths, SOURCE_ARGFILE)
 
-    daukle.exec(root:tool(jdk_tools.executable(context.host.os, pick, "javac")), argv)
+    jdk_tools.run_tool(root:tool(jdk_tools.executable(context.host.os, pick, "javac")), argv)
   end,
 }
 
@@ -141,7 +141,7 @@ daukle.task{
       argv[#argv + 1] = resources[index]
       argv[#argv + 1] = "."
     end
-    daukle.exec(root:tool(jdk_tools.executable(context.host.os, pick, "jar")), argv)
+    jdk_tools.run_tool(root:tool(jdk_tools.executable(context.host.os, pick, "jar")), argv)
   end,
 }
 
@@ -183,7 +183,7 @@ daukle.task{
     settings.append_args(argv, config.compileArgs, "compileArgs")
     argv[#argv + 1] = jdk_tools.source_argfile(paths, TEST_SOURCE_ARGFILE)
 
-    daukle.exec(root:tool(jdk_tools.executable(context.host.os, pick, "javac")), argv)
+    jdk_tools.run_tool(root:tool(jdk_tools.executable(context.host.os, pick, "javac")), argv)
   end,
 }
 
@@ -212,7 +212,7 @@ daukle.task{
     settings.append_args(argv, config.testArgs, "testArgs")
 
     local java = root:tool(jdk_tools.executable(context.host.os, pick, "java"))
-    local result = daukle.exec(java, argv, { check = false })
+    local result = jdk_tools.run_tool(java, argv, { check = false })
     if result.code == 1 then
       error("a test failed; the summary above names which", 0)
     end
@@ -254,7 +254,7 @@ daukle.task{
       argv[#argv + 1] = resources[index]
       argv[#argv + 1] = "."
     end
-    daukle.exec(root:tool(jdk_tools.executable(context.host.os, pick, "jar")), argv)
+    jdk_tools.run_tool(root:tool(jdk_tools.executable(context.host.os, pick, "jar")), argv)
   end,
 }
 
