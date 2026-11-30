@@ -17,6 +17,30 @@ local function executable(host_os, pick, name)
   return pick.home .. "/bin/" .. name .. suffix
 end
 
+--- The host variables that change what javac, java or jar does, so a build
+--- would depend on the developer's shell rather than on the manifest.
+---
+--- @implNote blanked rather than removed, because daukle.exec's env can set a
+--- variable and has no form that unsets one. Blank equals unset for CLASSPATH
+--- and JDK_JAVAC_OPTIONS; for the three JVM ones the JVM still prints an empty
+--- "Picked up" note, so only a variable the host actually sets is touched.
+local HOST_VARIABLES = { "CLASSPATH", "JDK_JAVAC_OPTIONS", "JDK_JAVA_OPTIONS", "_JAVA_OPTIONS",
+                         "JAVA_TOOL_OPTIONS" }
+
+local function host_variables_blanked()
+  local blanked = {}
+  for _, name in ipairs(HOST_VARIABLES) do
+    if daukle.env(name) ~= nil then blanked[name] = "" end
+  end
+  return blanked
+end
+
+local function run_tool(tool, argv, options)
+  local isolated = { env = host_variables_blanked() }
+  for name, value in pairs(options or {}) do isolated[name] = value end
+  return daukle.exec(tool, argv, isolated)
+end
+
 --[[ One argument per source would cap a project at about 250 files, and
      raising that would not help: Windows refuses a command line over 32767
      characters, which at ordinary path lengths is fewer sources still. An
@@ -42,10 +66,10 @@ end
      A nil return means the directory could not be read at all, which the
      caller reports as a missing source root rather than as a jar exit code. ]]
 local function listed_entries(jar_tool, archive, directory, suffix)
-  local created = daukle.exec(jar_tool, { "--create", "--file", archive, "-C", directory, "." },
-                              { check = false })
+  local created = run_tool(jar_tool, { "--create", "--file", archive, "-C", directory, "." },
+                           { check = false })
   if created.code ~= 0 then return nil end
-  local listed = daukle.exec(jar_tool, { "--list", "--file", archive }, { capture = true })
+  local listed = run_tool(jar_tool, { "--list", "--file", archive }, { capture = true })
   if listed.truncated then
     error('the listing of "' .. directory .. '" exceeded the 1 MiB daukle captures from a'
           .. ' tool, so it cannot be read in full: name "roots" explicitly for a tree'
@@ -79,9 +103,9 @@ local PROBE_ARCHIVE = ".daukle-probe.jar"
 local function readable_directory(context, root, pick, directory)
   local jar_tool = root:tool(executable(context.host.os, pick, "jar"))
   local absolute = context.root .. "/" .. directory
-  local probed = daukle.exec(jar_tool,
-                             { "--create", "--file", PROBE_ARCHIVE, "-C", absolute, "." },
-                             { check = false })
+  local probed = run_tool(jar_tool,
+                          { "--create", "--file", PROBE_ARCHIVE, "-C", absolute, "." },
+                          { check = false })
   if probed.code ~= 0 then return nil end
   return absolute
 end
@@ -99,6 +123,7 @@ return {
   provision_jdk = provision_jdk,
   executable = executable,
   source_argfile = source_argfile,
+  run_tool = run_tool,
   enumerated_sources = enumerated_sources,
   readable_directory = readable_directory,
   resource_directories = resource_directories,

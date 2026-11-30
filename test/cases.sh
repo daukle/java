@@ -41,6 +41,20 @@ stage_plugin() {
   fi
 }
 
+# A case's env.txt holds NAME=value lines exported for its task only, which is
+# how a case stands in for a developer's shell.
+run_task() {
+  (
+    cd "$2"
+    if [ -f "$1/env.txt" ]; then
+      while IFS= read -r assignment || [ -n "$assignment" ]; do
+        [ -n "$assignment" ] && export "$assignment"
+      done < "$1/env.txt"
+    fi
+    "$daukle" "$3" >stdout.txt 2>stderr.txt
+  )
+}
+
 run_case() {
   case_dir=$1
   name=$(basename "$case_dir")
@@ -58,7 +72,8 @@ run_case() {
     rm -rf "$sandbox/expected" "$sandbox/expect-error.txt" \
            "$sandbox/task.txt" "$sandbox/produces.txt" "$sandbox/contains.txt" \
            "$sandbox/expect-task-error.txt" "$sandbox/expect-output.txt" \
-           "$sandbox/expect-tasks.txt" "$sandbox/expect-no-tasks.txt"
+           "$sandbox/expect-tasks.txt" "$sandbox/expect-no-tasks.txt" \
+           "$sandbox/env.txt"
     stage_plugin "$sandbox"
 
     if [ -f "$case_dir/expect-error.txt" ]; then
@@ -137,7 +152,7 @@ run_case() {
         continue
       fi
       if [ -f "$case_dir/expect-task-error.txt" ]; then
-        if (cd "$sandbox" && "$daukle" "$task" >stdout.txt 2>stderr.txt); then
+        if run_task "$case_dir" "$sandbox" "$task"; then
           fail "$name/$manifest_name" "expected task $task to fail, got success"
           continue
         fi
@@ -153,7 +168,7 @@ run_case() {
         passed=$((passed + 1))
         continue
       fi
-      if ! (cd "$sandbox" && "$daukle" "$task" >stdout.txt 2>stderr.txt); then
+      if ! run_task "$case_dir" "$sandbox" "$task"; then
         fail "$name/$manifest_name" "task $task failed"
         sed -n '1,40p' "$sandbox/stderr.txt" >&2
         continue

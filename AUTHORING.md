@@ -42,8 +42,9 @@ dependency and no per-module source root. `daukle/gradle` takes core's `[modules
 60 multi-project roots in this tree**, and it is Gradle's own mechanism rather than one invented
 here. `D-111`.
 
-Annotation processors, the module path, javadoc and signing. The design spec's section 3 lists them
-with the reason. **Tests left this list on 2026-10-04** and are below.
+A processor path apart from the class path, the module path, javadoc and signing. The design spec's
+section 3 lists them with the reason. **Tests left this list on 2026-10-04** and are below; a
+processor found on the class path runs, as "The host's environment, and annotation processing" says.
 
 ## The classpath
 
@@ -176,6 +177,34 @@ path and formats nothing.
 `javac` itself cannot do this: a directory argument is refused, it expands a FLAT glob but refuses
 `**`, so a package tree genuinely needs a list.
 
+## The host's environment, and annotation processing
+
+**A build does not depend on the developer's shell.** Five host variables change what a JDK tool
+does, and every tool this plugin runs gets each one the host sets as an empty value. Measured
+2026-11-30 on Windows with the three pinned JDKs (17.0.13, 21.0.5, 25.0.4.1), all three alike:
+
+| variable | read by | blank |
+| --- | --- | --- |
+| `CLASSPATH` | `javac` when no `-cp` is given, which is `java:compile` with an empty `classpath` | same as unset: same class file |
+| `JDK_JAVAC_OPTIONS` | `javac` | same as unset |
+| `JDK_JAVA_OPTIONS` | `java` | `java` prints `NOTE: Picked up JDK_JAVA_OPTIONS:` with nothing after it |
+| `_JAVA_OPTIONS`, `JAVA_TOOL_OPTIONS` | every JVM, so `javac`, `java` and `jar` | the JVM prints `Picked up <name>:` with nothing after it |
+
+A variable the host does not set is left unset, so the usual build prints nothing new. **Blanking
+is the most a plugin can do**: `daukle.exec`'s `env` sets a variable and has no form that removes
+one, which is why the three JVM variables still leave their empty note behind when the host set them.
+`ignores-the-hosts-jdk-option-variables` sets four of them to options that fail the build.
+
+**Annotation processing is stated, never left to the JDK's default.** `java:compile` and
+`java:test-compile` pass `-proc:full` first, because the default changed under the same manifest:
+JDK 21 runs a processor it finds on the class path, and JDK 25 runs none unless an option configures
+processing, so a project moving from `version = "21"` to `"25"` had its processors skipped with the
+compile still passing. All three pinned JDKs accept `-proc:full` (17.0.13 lists it although JDK 17's own page does
+not), so one flag serves every row. Measured on all three: a project with no processor gets the same
+class files and the same output, and JDK 21 drops its "Annotation processing is enabled because one
+or more processors were found" note. A `-proc:none` or `-proc:only` in `compileArgs` still wins,
+being later. `runs-annotation-processors-on-jdk-25` is the case.
+
 ## Resources, and what a jar contains
 
 `resourceRoot` defaults to `src/main/resources` and `testResourceRoot` to `src/test/resources`.
@@ -188,16 +217,18 @@ second `-C` group, so `java:run` and `java:test` see a resource exactly as a pac
 would. Nothing is staged into `classes/`, which also means a plugin needs no ability to write
 files.
 
-| root | compile | run | jar | test | sources jar |
-| --- | --- | --- | --- | --- | --- |
-| `sourceRoot` | compiled | via `classes/` | via `classes/` | via `classes/` | **packaged** |
-| `resourceRoot` | no | **classpath** | **packaged** | **classpath** | **packaged** |
-| `testResourceRoot` | no | no | no | **classpath** | no |
+| root | compile | test compile | run | jar | test | sources jar |
+| --- | --- | --- | --- | --- | --- | --- |
+| `sourceRoot` | compiled | via `classes/` | via `classes/` | via `classes/` | via `classes/` | **packaged** |
+| `resourceRoot` | no | **classpath** | **classpath** | **packaged** | **classpath** | **packaged** |
+| `testResourceRoot` | no | **classpath** | no | no | **classpath** | no |
 
-**Resources are deliberately not on the compile classpath.** `javac` does not read them, and
-putting them there lets a source resolve a class out of a resource directory, which is a confusing
-way to make a build pass. **A test fixture never reaches the jar**, which is why
-`testResourceRoot` stops at the test classpath.
+**Resources are not on `java:compile`'s classpath**: putting them there lets a main source resolve a
+class out of a resource directory, which is a confusing way to make a build pass. **`java:test-compile`
+puts both resource roots on its `-cp`**, after `classes/` and before the dependencies, the same
+entries `java:test` runs with; so a processor registered under `resourceRoot`'s
+`META-INF/services` runs when the tests compile. **A test fixture never reaches the jar**, which is
+why `testResourceRoot` stops at the test classpath.
 
 **`main` is optional for `java:jar` and required for `java:run`.** With no `main` the jar carries
 no `Main-Class`, exactly as Gradle's does, because a library has no entry point. That is `D-74`'s
@@ -312,12 +343,13 @@ nothing discovered under `testSourceRoot`.
 
 ## Tests
 
-`test/run.sh` runs every directory under `test/cases/` against a real daukle.
+`test/cases.sh` runs every directory under `test/cases/` against a real daukle.
 
 - a case with `expect-error.txt` must fail `daukle sync` with a message carrying that clause
 - a case with `task.txt` runs `daukle <task>`. It carries exactly one of `produces.txt`, requiring
   every listed path to exist and be non-empty afterwards, or `expect-task-error.txt`, requiring the
-  task to fail carrying that clause; the two are mutually exclusive and a case carrying both fails
+  task to fail carrying that clause; the two are mutually exclusive and a case carrying both fails.
+  Its `env.txt`, when present, holds `NAME=value` lines exported for that task only
 - a case may add `contains.txt` beside `produces.txt`, each line a produced path and a literal that
   must appear in it. **It is for archive ENTRY NAMES**: a zip stores them uncompressed in its
   central directory, so grepping the archive finds them with no `unzip` on the runner. **Entry
