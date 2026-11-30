@@ -37,6 +37,15 @@ local TEST_SOURCE_ARGFILE = ".daukle-test-sources.args"
 local CLASSES = "classes"
 local TEST_CLASSES = "test-classes"
 
+--- Passed first to every javac, so a compileArgs "-proc" still wins.
+---
+--- @implNote the default changed under the same manifest: JDK 21 runs a
+--- processor found on the class path and JDK 25 runs none unless processing is
+--- configured. Every pinned JDK accepts this flag, 17.0.13 included although
+--- JDK 17's own page does not list it, and a compile with no processor is
+--- byte-identical with or without it.
+local ANNOTATION_PROCESSING = "-proc:full"
+
 local function artifact_name(project, suffix)
   local last = string.match(project, "([^/]+)$")
   if last == nil then
@@ -86,7 +95,8 @@ daukle.task{
       end
     end
 
-    local argv = { "-d", CLASSES, "-sourcepath", context.root .. "/" .. source_root }
+    local argv = { ANNOTATION_PROCESSING, "-d", CLASSES,
+                   "-sourcepath", context.root .. "/" .. source_root }
     local release = settings.release_of(config)
     if release ~= nil then
       argv[#argv + 1] = "--release"
@@ -163,7 +173,8 @@ daukle.task{
             .. ' the tests live elsewhere', 0)
     end
 
-    local argv = { "-d", TEST_CLASSES, "-sourcepath", context.root .. "/" .. source_root }
+    local argv = { ANNOTATION_PROCESSING, "-d", TEST_CLASSES,
+                   "-sourcepath", context.root .. "/" .. source_root }
     local release = settings.release_of(config)
     if release ~= nil then
       argv[#argv + 1] = "--release"

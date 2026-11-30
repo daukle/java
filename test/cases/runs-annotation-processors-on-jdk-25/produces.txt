@@ -1,0 +1,2 @@
+build/daukle/java/test-classes/com/example/Generated.class
+build/daukle/java/test-classes/com/example/UsesGenerated.class
