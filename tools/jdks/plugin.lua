@@ -4,7 +4,7 @@
 daukle.plugin{
   api = 1,
   uses = { "json_parse", "read", "write", "env", "tool", "exec" },
-  env = { "GITHUB_TOKEN" },
+  env = { "GITHUB_TOKEN", "DAUKLE_JDKS_WITHDRAWN" },
   requires = {
     java = {
       url = "https://invalid.example/plugin.lua",
@@ -18,11 +18,17 @@ local collection = daukle.require("lib/collection")
 local documents = daukle.require("lib/documents")
 local homes = daukle.require("lib/homes")
 local published = daukle.require("lib/published")
+local succession = daukle.require("lib/succession")
 local web = daukle.require("lib/web")
 
 local TABLE = "jdk_releases.lua"
 local TABLE_ARCHIVE = "jdk_releases.tar"
 local LIST = "supported.md"
+local REPORT = "refresh.txt"
+local REPORT_ARCHIVE = "refresh.tar"
+
+--- Where the workflow puts the two files of a pull request, as data.
+local PROPOSED = "proposed/"
 
 daukle.toolchain{ name = "jdks", generate = function() return {} end }
 
@@ -50,11 +56,34 @@ local function write_table(root, text)
   daukle.exec(tar, { "-xf", TABLE_ARCHIVE, "-C", root .. "/lib" })
 end
 
+--- Prints what a refresh did.
+---
+--- @implNote through tar as well: a plugin has no verb that prints, and tar is
+--- the one program every refresh has that writes a file to the terminal.
+local function print_report(lines)
+  local tar = daukle.tool("tar")
+  daukle.write{ path = REPORT, text = table.concat(lines, "\n") .. "\n" }
+  daukle.exec(tar, { "-cf", REPORT_ARCHIVE, REPORT })
+  daukle.exec(tar, { "-xOf", REPORT_ARCHIVE, REPORT })
+end
+
+local function report_of(marked, moves, added)
+  local lines = { added .. " new rows" }
+  local function append(title, entries)
+    if #entries > 0 then lines[#lines + 1] = "\n" .. title .. ":\n" .. table.concat(entries, "\n") end
+  end
+  append("Marked as withdrawn, because their vendors list them no longer", marked)
+  append("Bare versions that move, for the release's notes", succession.move_lines(moves))
+  return lines
+end
+
 local function homes_of(archives)
   local known = {}
   for _, archive in ipairs(archives) do known[archive.url] = archive.home end
   return known
 end
+
+local RETREAT = "a feature release would move backwards, because its newest build is no longer listed"
 
 daukle.task{
   name = "jdks:refresh",
@@ -62,40 +91,71 @@ daukle.task{
     local committed, now = jdks.archives(), published.archives(web)
     refuse_untrustworthy(committed, now)
     homes.add(now, homes_of(committed))
-    local vendors = documents.table_of(collection.merged(committed, now, jdks.is_newer))
+    local merged = collection.merged(committed, now, jdks.is_newer)
+    local moves = succession.moves(committed, merged, jdks.is_newer)
+    refuse(RETREAT .. "; look at the vendor's page, and if the build was withdrawn, name it, as in"
+           .. ' DAUKLE_JDKS_WITHDRAWN="temurin 21.0.13.1"',
+           succession.move_lines(succession.retreats(moves, daukle.env("DAUKLE_JDKS_WITHDRAWN") or "")))
+    local vendors = documents.table_of(merged)
     daukle.write{ path = LIST, text = documents.list_text(jdks.rows(vendors), jdks.default_vendor), committed = true }
     write_table(context.root, documents.table_text(vendors))
+    print_report(report_of(collection.newly_withdrawn(committed, merged), moves, #merged - #committed))
   end,
 }
 
---- Raises unless both files are what this plugin writes for the rows they
---- hold, so neither a program in the table nor a list that hides a row passes.
-local function check()
-  local vendors = documents.table_of(jdks.archives())
-  for path, expected in pairs{
-    ["lib/" .. TABLE] = documents.table_text(vendors),
-    ["daukle/jdks/" .. LIST] = documents.list_text(jdks.rows(), jdks.default_vendor),
-  } do
-    if daukle.read(path) ~= expected then
-      error(path .. " is not what daukle jdks:refresh writes for the rows in it: run daukle jdks:refresh --resolve", 0)
-    end
+--- The rows of a table and its list. Raises unless both files are what this
+--- plugin writes for the rows they hold, so neither a program in the table nor
+--- a list that hides a row passes.
+local function checked_rows(table_path, list_path)
+  local text = daukle.read(table_path)
+  local rows = jdks.archives(documents.read_table(text))
+  local vendors = documents.table_of(rows)
+  local function require_text(path, held, expected)
+    if held == expected then return end
+    error(path .. " is not what daukle jdks:refresh writes for the rows in it: run daukle jdks:refresh --resolve", 0)
   end
+  require_text(table_path, text, documents.table_text(vendors))
+  require_text(list_path, daukle.read(list_path), documents.list_text(jdks.rows(vendors), jdks.default_vendor))
+  return rows
 end
 
-daukle.task{ name = "jdks:check", run = check }
+local function check()
+  return checked_rows("lib/" .. TABLE, "daukle/jdks/" .. LIST)
+end
+
+daukle.task{ name = "jdks:check", run = function() check() end }
+
+local UNPUBLISHED = "the table is not what the vendors publish; where a vendor changed its list since the last refresh,"
+  .. " run daukle jdks:refresh --resolve"
+
+daukle.task{
+  name = "jdks:review",
+  run = function()
+    local before, after = check(), checked_rows(PROPOSED .. TABLE, PROPOSED .. LIST)
+    refuse("the proposed table does not follow from this one, whose rows stay as they are, in their order, but for the"
+           .. " mark of a withdrawn build", succession.breaches(before, after))
+    local moves = succession.moves(before, after, jdks.is_newer)
+    refuse(RETREAT, succession.move_lines(succession.retreats(moves, "")))
+    local changed = succession.changed(before, after)
+    if #changed == 0 then return end
+
+    local now = published.archives(web)
+    refuse_untrustworthy(before, now)
+    local listed = collection.listed(collection.additions(before, changed, jdks.is_newer), now)
+    homes.add(listed, {})
+    refuse(UNPUBLISHED, collection.differences(changed, now))
+  end,
+}
 
 daukle.task{
   name = "jdks:verify",
   run = function()
-    check()
-    local committed, now = jdks.archives(), published.archives(web)
+    local committed, now = check(), published.archives(web)
     refuse_untrustworthy(committed, now)
-    local problem = "the table is not what the vendors publish; where a vendor changed its list since the last refresh,"
-      .. " run daukle jdks:refresh --resolve"
-    refuse(problem, collection.absences(committed, now, jdks.is_newer))
-    refuse(problem, collection.differences(committed, now))
+    refuse(UNPUBLISHED, collection.absences(committed, now, jdks.is_newer))
+    refuse(UNPUBLISHED, collection.differences(committed, now))
     homes.add(now, {})
-    refuse(problem, collection.differences(committed, now))
+    refuse(UNPUBLISHED, collection.differences(committed, now))
   end,
 }
 

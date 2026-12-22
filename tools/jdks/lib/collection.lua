@@ -6,14 +6,18 @@ local collection = {}
 --- before has a broken page and not that many withdrawn releases.
 local LEAST_STILL_LISTED = 0.9
 
-local function identity_of(archive)
+function collection.identity_of(archive)
   return table.concat({ archive.vendor, archive.version, archive.build, archive.platform }, " ")
 end
 
-local function described(archive)
+local identity_of = collection.identity_of
+
+function collection.described(archive)
   local build = archive.build ~= "" and "+" .. archive.build or ""
   return string.format("%s %s%s %s", archive.vendor, archive.version, build, archive.platform)
 end
+
+local described = collection.described
 
 local function by(archives, key_of)
   local index = {}
@@ -112,6 +116,23 @@ function collection.merged(committed, published, is_newer)
   end
   for _, archive in ipairs(collection.additions(committed, published, is_newer)) do merged[#merged + 1] = archive end
   return merged
+end
+
+--- The published archives that some others name.
+function collection.listed(archives, published)
+  local now, listed = by(published, identity_of), {}
+  for _, archive in ipairs(archives) do listed[#listed + 1] = now[identity_of(archive)] end
+  return listed
+end
+
+--- The archives a refresh marks as withdrawn that were not before.
+function collection.newly_withdrawn(committed, merged)
+  local before, marked = by(committed, identity_of), {}
+  for _, archive in ipairs(merged) do
+    local old = before[identity_of(archive)]
+    if old ~= nil and archive.withdrawn and not old.withdrawn then marked[#marked + 1] = described(archive) end
+  end
+  return marked
 end
 
 --- One line per committed archive that is not in every part what its vendor

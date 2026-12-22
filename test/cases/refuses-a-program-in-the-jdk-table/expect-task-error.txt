@@ -1,1 +1,1 @@
-lib/jdk_releases.lua is not what daukle jdks:refresh writes
+the table of JDKs holds a line no refresh writes: }, (function() end)()

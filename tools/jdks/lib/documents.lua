@@ -150,6 +150,28 @@ function documents.table_text(vendors)
   return text
 end
 
+--- A table's text read back as data, never run, so that a table from
+--- elsewhere can be judged. Raises on a line no refresh writes.
+function documents.read_table(text)
+  local vendors, vendor, strings = {}, nil, nil
+  for line in string.gmatch(text, "[^\n]+") do
+    local opened, held = string.match(line, "^(%l+)={templates={$"), string.match(line, '^"([^"\\]*)",$')
+    if opened ~= nil and vendor == nil then
+      vendor = { templates = {}, releases = {} }
+      vendors[opened], strings = vendor, vendor.templates
+    elseif line == "},releases={" and vendor ~= nil then
+      strings = vendor.releases
+    elseif line == "}}," and vendor ~= nil then
+      vendor, strings = nil, nil
+    elseif held ~= nil and strings ~= nil then
+      strings[#strings + 1] = held
+    elseif line ~= "return {" and line ~= "}" and string.sub(line, 1, 2) ~= "--" then
+      error("the table of JDKs holds a line no refresh writes: " .. string.sub(line, 1, 80), 0)
+    end
+  end
+  return vendors
+end
+
 local function platform_key(platform)
   return platform.os .. (platform.libc and "-" .. platform.libc or "") .. "/" .. platform.arch
 end

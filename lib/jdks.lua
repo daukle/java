@@ -129,6 +129,7 @@ local function platform_of(request)
   return system .. "/" .. request.arch
 end
 
+--- The newest of some releases that the vendor still offers for a platform.
 local function newest_release(releases, platform)
   local newest = nil
   for _, release in ipairs(releases) do
@@ -157,6 +158,14 @@ local function release_for(catalogue, vendor, request)
   local named = named_releases(catalogue, vendor, request.version)
   local pick = request.version == feature_of(request.version) and newest_release or first_release
   return pick(named, platform_of(request))
+end
+
+--- The newest build of a withdrawn release's own version that the vendor still
+--- offers, as a project writes it.
+local function rebuild_of(catalogue, vendor, release, platform)
+  if not release.archives[platform].withdrawn then return nil end
+  local rebuild = newest_release(named_releases(catalogue, vendor, release.version), platform)
+  return rebuild ~= nil and rebuild.version .. "+" .. rebuild.build or nil
 end
 
 --- What a project writes to get exactly this release on a platform.
@@ -189,13 +198,24 @@ local function features_in(releases)
   return distinct(releases, function(release) return feature_of(release.version) end)
 end
 
-local function missing_release_problem(catalogue, vendor, request)
-  local feature = feature_of(request.version)
+--- What a vendor has that comes closest to a version it has not.
+local function closest_to(catalogue, vendor, version)
+  local exact, feature = string.match(version, "^[%d.]+"), feature_of(version)
+  local builds = version ~= exact and named_releases(catalogue, vendor, exact) or {}
+  if #builds > 0 then
+    return "Of java " .. exact .. " it provides the builds "
+      .. distinct(builds, function(release) return release.build end)
+  end
   local same_feature = named_releases(catalogue, vendor, feature)
-  local provided = #same_feature == 0 and "It provides " .. features_in(releases_of(catalogue, vendor))
-    or "Of java " .. feature .. " it provides " .. distinct(same_feature, function(release) return release.version end)
+  if #same_feature == 0 then return "It provides " .. features_in(releases_of(catalogue, vendor)) end
+  return "Of java " .. feature .. " it provides "
+    .. distinct(same_feature, function(release) return release.version end)
+end
+
+local function missing_release_problem(catalogue, vendor, request)
   return string.format("%s provides no java %s. %s%s. A release published after this version of the"
-                       .. " plugin comes with its next one", vendor, request.version, provided,
+                       .. " plugin comes with its next one", vendor, request.version,
+                       closest_to(catalogue, vendor, request.version),
                        other_vendors(catalogue, vendor, request, "java " .. request.version))
 end
 
@@ -238,6 +258,7 @@ local function archive_in(catalogue, request)
   local archive = release.archives[platform_of(request)]
   return { url = expanded(archive.url, release), sha256 = archive.sha256, home = expanded(archive.home, release),
            vendor = vendor, version = release.version, build = release.build, withdrawn = archive.withdrawn,
+           rebuild = rebuild_of(catalogue, vendor, release, platform_of(request)),
            feature = tonumber(feature_of(release.version)) }
 end
 
@@ -288,9 +309,9 @@ local function rows(vendors)
 end
 
 --- Every archive of the table in full and in the table's order, for the tasks
---- that maintain it.
-local function archives()
-  local catalogue, listed = SHIPPED, {}
+--- that maintain it. Of the shipped table, unless given another in its shape.
+local function archives(vendors)
+  local catalogue, listed = vendors ~= nil and catalogue_of(vendors) or SHIPPED, {}
   for _, vendor in ipairs(provided_vendors(catalogue)) do
     for _, release in ipairs(releases_of(catalogue, vendor)) do
       for _, platform in ipairs(release.platforms) do
@@ -317,8 +338,8 @@ end
 
 --- The archive for `{ os, arch, version }` and, optionally, `vendor` and
 --- `libc = "musl"`: its `url`, its `sha256`, the JDK's `home` inside it, the
---- `vendor`, exact `version`, `build` and numeric `feature` release it is, and
---- whether the vendor has `withdrawn` it.
+--- `vendor`, exact `version`, `build` and numeric `feature` release it is,
+--- whether the vendor has `withdrawn` it, and the `rebuild` to name instead.
 local function for_host(request)
   return archive_in(SHIPPED, request)
 end

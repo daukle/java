@@ -42,6 +42,11 @@ announce_when("probe:feature-is-the-newest-build-still-offered",
   pick("temurin", "21").version == "21.0.4" and pick("temurin", "21").build == "9.1")
 announce_when("probe:withdrawn-build-is-still-provided-and-says-so",
   pick("temurin", "21.0.5").withdrawn == true and pick("temurin", "21.0.4").withdrawn == false)
+announce_when("probe:withdrawn-pin-names-its-rebuild",
+  pick("temurin", "21.0.3").rebuild == "21.0.3+9.1" and pick("temurin", "21.0.5").rebuild == nil
+  and pick("temurin", "21.0.4").rebuild == nil)
+announce_when("probe:unknown-build-names-the-builds-there-are",
+  says(problem("temurin", "21.0.4+8"), "Of java 21.0.4 it provides the builds 10, 9.1, 7"))
 announce_when("probe:feature-with-nothing-left-says-it-was-withdrawn",
   says(problem("temurin", "17"), "temurin has withdrawn every linux x86_64 build of java 17. There it provides 21, 17"))
 announce_when("probe:feature-with-nothing-left-names-who-has-it",

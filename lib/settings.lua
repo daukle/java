@@ -13,13 +13,11 @@ local function config_of(context)
   return context.toolchain ~= nil and context.toolchain.config or context.config
 end
 
---[[ A default is only compatible with this project's reproducibility stance
-     because it is pinned HERE and moves only with a release of this plugin: a
-     given plugin version always provisions the same JDK on the same platform.
-     Two platforms can differ where the vendor built the newest release for one
-     of them alone; an exact version does not. It is not read from the host and
-     never follows "whatever is newest". Changing it is a breaking change for
-     every project that left the version out. D-46. ]]
+--[[ The number is pinned HERE and never read from the host; changing it is a
+     breaking change for every project that left the version out. Which build it
+     stands for moves with this plugin's own releases, and a project that takes
+     the plugin by a range takes those by itself, so only an exact version keeps
+     a JDK. D-46. ]]
 local DEFAULT_VERSION = "21"
 
 local function version_of(context)

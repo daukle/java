@@ -4,6 +4,8 @@ temurin={templates={
 "windows/x86_64 https://example.com/{v}+{b}-windows.zip jdk-{v}+{b}",
 },releases={
 "21.0.5+11|1! aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+"21.0.3+9|1! 2222222222222222222222222222222222222222222222222222222222222222",
+"21.0.3+9.1|1 3333333333333333333333333333333333333333333333333333333333333333",
 "21.0.4+7|1 bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb",
 "21.0.4+9.1|1 cccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccc|2 dddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddd",
 "21.0.4+10|1! eeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeee",

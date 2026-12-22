@@ -5,7 +5,9 @@ local settings = daukle.require("lib/settings")
 --- can say something to the person who builds.
 local function label_of(pick)
   local build = pick.build ~= "" and "+" .. pick.build or ""
-  return pick.vendor .. " " .. pick.version .. build .. (pick.withdrawn and ", withdrawn by its vendor" or "")
+  local label = pick.vendor .. " " .. pick.version .. build
+  if not pick.withdrawn then return label end
+  return label .. ", withdrawn by its vendor" .. (pick.rebuild and ", which offers " .. pick.rebuild or "")
 end
 
 local function provision_jdk(context)

@@ -3,6 +3,8 @@ probe:exact-version-is-the-first-build-of-each-platform
 probe:rebuild-can-be-named
 probe:feature-is-the-newest-build-still-offered
 probe:withdrawn-build-is-still-provided-and-says-so
+probe:withdrawn-pin-names-its-rebuild
+probe:unknown-build-names-the-builds-there-are
 probe:feature-with-nothing-left-says-it-was-withdrawn
 probe:feature-with-nothing-left-names-who-has-it
 probe:a-vendor-without-a-build-for-the-host-is-not-named

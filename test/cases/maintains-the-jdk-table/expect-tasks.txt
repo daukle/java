@@ -12,6 +12,15 @@ probe:a-build-listed-again-is-no-longer-withdrawn
 probe:new-builds-join-oldest-first
 probe:a-build-listed-twice-counts-once
 probe:a-half-empty-page-is-named
+probe:a-refresh-names-what-it-marks
+probe:a-vanished-newest-release-is-a-retreat
+probe:a-retreat-can-be-accepted-by-name-alone
+probe:a-feature-with-nothing-left-is-a-retreat
+probe:a-move-forward-is-listed-and-allowed
+probe:a-new-listed-build-behind-may-follow
+probe:a-mark-may-follow
+probe:a-changed-part-may-not-follow
+probe:new-marked-and-moved-rows-are-compared-with-the-vendors
 probe:newer-java-versions-are-named
 probe:sound-row-is-accepted
 probe:address-outside-the-vendors-place-is-refused

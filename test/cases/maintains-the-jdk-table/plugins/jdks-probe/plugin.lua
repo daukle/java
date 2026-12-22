@@ -7,6 +7,7 @@ local documents = daukle.require("lib/documents")
 local downloads = daukle.require("lib/downloads")
 local homes = daukle.require("lib/homes")
 local sources = daukle.require("lib/sources")
+local succession = daukle.require("lib/succession")
 
 daukle.toolchain{ name = "probe", generate = function() return {} end }
 
@@ -81,6 +82,39 @@ for number = 1, 10 do TEN[number] = archive({ version = "21.0." .. number }) end
 announce_when("probe:a-half-empty-page-is-named",
   is_named(collection.shrunken_vendors(TEN, { table.unpack(TEN, 1, 8) }), "temurin: 8 of 10")
   and #collection.shrunken_vendors(TEN, { table.unpack(TEN, 1, 9) }) == 0)
+
+local NEWEST = archive({ version = "21.0.5", url = "https://github.com/adoptium/temurin21/c.tar.gz" })
+local BOTH = { NEWEST, archive() }
+local shrunk = collection.merged(BOTH, { archive() }, jdks.is_newer)
+local retreats = succession.moves(BOTH, shrunk, jdks.is_newer)
+
+announce_when("probe:a-refresh-names-what-it-marks",
+  is_named(collection.newly_withdrawn(BOTH, shrunk), "temurin 21.0.5+7 linux/x86_64")
+  and #collection.newly_withdrawn(shrunk, shrunk) == 0)
+announce_when("probe:a-vanished-newest-release-is-a-retreat",
+  is_named(succession.move_lines(succession.retreats(retreats, "")), "temurin 21: 21.0.5 to 21.0.4 (linux/x86_64)"))
+announce_when("probe:a-retreat-can-be-accepted-by-name-alone",
+  #succession.retreats(retreats, "zulu 21.0.5,temurin 21.0.5") == 0
+  and #succession.retreats(retreats, "temurin 21.0.4") == 1 and #succession.retreats(retreats, "temurin 21") == 1)
+announce_when("probe:a-feature-with-nothing-left-is-a-retreat",
+  is_named(succession.move_lines(succession.retreats(
+    succession.moves(COMMITTED, { archive({ withdrawn = true }) }, jdks.is_newer), "")), "21.0.4 to nothing"))
+
+local forward = succession.moves(COMMITTED, BOTH, jdks.is_newer)
+announce_when("probe:a-move-forward-is-listed-and-allowed",
+  is_named(succession.move_lines(forward), "temurin 21: 21.0.4 to 21.0.5 (linux/x86_64)")
+  and #succession.retreats(forward, "") == 0)
+
+announce_when("probe:a-new-listed-build-behind-may-follow",
+  #succession.breaches(COMMITTED, { NEWEST, archive(), REBUILT }) == 0)
+announce_when("probe:a-mark-may-follow", #succession.breaches(COMMITTED, { archive({ withdrawn = true }) }) == 0)
+announce_when("probe:a-changed-part-may-not-follow",
+  is_named(succession.breaches(COMMITTED, { archive({ sha256 = SECOND }) }), "has another sha256")
+  and is_named(succession.breaches(COMMITTED, { archive({ home = "jdk" }) }), "has another folder"))
+announce_when("probe:new-marked-and-moved-rows-are-compared-with-the-vendors",
+  #succession.changed(BOTH, { NEWEST, archive({ withdrawn = true }), REBUILT }) == 2
+  and #succession.changed(COMMITTED, { archive({ url = "https://github.com/adoptium/temurin21/d.tar.gz" }) }) == 1
+  and #succession.changed(BOTH, BOTH) == 0)
 
 local newer = collection.newer_versions(COMMITTED, { archive({ version = "21.0.3" }), archive({ version = "21.0.5" }),
                                                      archive({ version = "22.0.0" }), REBUILT }, jdks.is_newer)
