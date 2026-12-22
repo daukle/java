@@ -38,9 +38,10 @@ project that leaves it out gets 21, which the plugin pins and moves only with it
 `src/main/java/com/example/Main.java` and hands `javac` a source path, so there is no source list to
 maintain.
 
-**`version = "21"` is an exact major version.** `">=17"` is refused. The plugin ships a table of
-pinned JDK archives with their published digests, and matching a range would mean a semver
-implementation in Lua.
+**`version = "21"` is a feature release: the newest build of it this version of the plugin knows.**
+`"21.0.4"` would be that one build for good. `">=17"` is refused: the plugin ships a table of pinned
+JDK archives with their published digests, and matching a range would mean a semver implementation
+in Lua.
 
 ## What this example cannot show
 

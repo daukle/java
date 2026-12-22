@@ -7,7 +7,7 @@ every entry is pinned by sha256. A project holds `daukle.toml` and sources and n
 
 ```toml
 [plugins]
-java = "daukle/java@^1"
+java = "daukle/java@^2"
 
 [toolchains.java]
 sourceRoot = "src/main/java"
@@ -19,7 +19,7 @@ main = "example.Main"
 
 | key | meaning |
 | --- | --- |
-| `version` | which JDK to provision: a feature release such as `"21"`, or an exact one such as `"21.0.4"`. Left out, it is 21 |
+| `version` | which JDK to provision: a feature release such as `"21"`, or an exact one such as `"21.0.4"`, which never moves. Left out, it is 21 |
 | `vendor` | whose JDK: `temurin` (left out, it is this), `corretto`, `zulu`, `sapmachine`, `semeru`, `microsoft`, `oracle` or `graalvm` |
 | `release` | the Java source and target level. **This is enough to target an old Java**; an old `version` is for the old compiler itself |
 | `sourceRoot` | defaults to `src/main/java` |
