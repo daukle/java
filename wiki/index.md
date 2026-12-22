@@ -19,8 +19,9 @@ main = "example.Main"
 
 | key | meaning |
 | --- | --- |
-| `version` | which JDK to provision: `"17"`, `"21"` or `"25"`, exact. Moves only with a release of this plugin |
-| `release` | the Java source and target level. **This is how you target an OLD Java**, not an old `version` |
+| `version` | which JDK to provision: a feature release such as `"21"`, or an exact one such as `"21.0.4"`. Left out, it is 21 |
+| `vendor` | whose JDK: `temurin` (left out, it is this), `corretto`, `zulu`, `sapmachine`, `semeru`, `microsoft`, `oracle` or `graalvm` |
+| `release` | the Java source and target level. **This is enough to target an old Java**; an old `version` is for the old compiler itself |
 | `sourceRoot` | defaults to `src/main/java` |
 | `resourceRoot` | defaults to `src/main/resources` |
 | `testSourceRoot` | defaults to `src/test/java` |
@@ -30,6 +31,9 @@ main = "example.Main"
 | `roots` | compile only these classes and what they reach; omit to compile every source |
 | `classpath`, `testClasspath` | pinned entries, normally written by `daukle/maven` |
 | `compileArgs`, `runArgs`, `jarArgs`, `testArgs` | passed straight through |
+
+[Every version of every vendor, by platform](../daukle/jdks/supported.md) is a generated list. A
+release newer than it comes with the next version of this plugin.
 
 ## Tasks
 
