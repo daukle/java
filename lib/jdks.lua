@@ -1,120 +1,190 @@
---[[ Which JDK RUNS the build, which is not which bytecode comes out: javac's
-     own --release does that, so a project targeting Java 8 needs no JDK 8 row
-     and "release" is the key for it. Measured across 433 build files here, 57
-     declare a toolchain to compile WITH: 39 ask for 17, 7 for 21, 5 for 25,
-     7 for 8 and 1 for 11. The last two are the --release case. D-112. ]]
-local RELEASES = {
-  ["25"] = { full = "25.0.4.1+1", underscored = "25.0.4.1_1" },
-  ["21"] = { full = "21.0.5+11", underscored = "21.0.5_11" },
-  ["17"] = { full = "17.0.13+11", underscored = "17.0.13_11" },
-}
-
--- The unpacker strips no leading component, so a member path carries the
--- archive's own top-level directory. macOS keeps the JDK under Contents/Home,
--- which is folded in here so a caller composes one string on every platform.
-local HOMES = {
-  linux = "jdk-%s",
-  windows = "jdk-%s",
-  macos = "jdk-%s/Contents/Home",
-}
-
--- daukle names the host; Adoptium names the file. The two disagree on x86_64,
--- so the table is keyed on daukle's spelling and translated on the way out.
-local ASSET_OS = { linux = "linux", windows = "windows", macos = "mac" }
-local ASSET_ARCH = { x86_64 = "x64", aarch64 = "aarch64" }
-local ASSET_EXT = { linux = "tar.gz", windows = "zip", macos = "tar.gz" }
-
--- Transcribed from the .sha256.txt Adoptium publishes beside each asset.
--- Never computed from a file on disk: core.autocrlf rewrites line endings and
--- a digest taken from a working tree stops matching the published bytes.
-local DIGESTS = {
-  -- Temurin 25 publishes no windows/aarch64 build either, so it has the same
-  -- five rows as 17 rather than 21's six.
-  ["25"] = {
-    ["linux/x86_64"]    = "dbb698396d478e7fa2b1e50f4103324b2a99b90569ee27c33f2261f9215cf41e",
-    ["linux/aarch64"]   = "69df11a02cfa3ef7d7ca645e03edce6778ec090e100f6ae2b42097865730ac52",
-    ["macos/x86_64"]    = "e6229d9504f7922053ab31821b9e6bee8761daf7b026a3476d1a027563009880",
-    ["macos/aarch64"]   = "61979887f7506a24a57439ff99adb8b3a7fc89977d9cfe3b8984f58a981b7b9d",
-    ["windows/x86_64"]  = "00c847d804f4a78e9f04f2683faf14fed898535b177b7fc704486cb0284e9283",
-  },
-  ["21"] = {
-    ["linux/x86_64"]    = "3c654d98404c073b8a7e66bffb27f4ae3e7ede47d13284c132d40a83144bfd8c",
-    ["linux/aarch64"]   = "6482639ed9fd22aa2e704cc366848b1b3e1586d2bf1213869c43e80bca58fe5c",
-    ["macos/x86_64"]    = "b9b46f396ab5f3658fa5569af963896167c7f735cfec816359c04101fae38bdf",
-    ["macos/aarch64"]   = "dc6db7347907d23743d13af935d3c10e8b3490acdf542115f578838227da0dab",
-    ["windows/x86_64"]  = "6f09d4a3598542313cca1540106d537c7092a54e415d569f7b928160a90d3128",
-    ["windows/aarch64"] = "05a0bceabb9038b2f5cd843177b86028c14d246f6152e07a27cca0c74ed83dad",
-  },
-  -- Temurin 17 publishes no windows/aarch64 build, so there is no entry for it.
-  ["17"] = {
-    ["linux/x86_64"]    = "8682892fc02965930b9022c066fa164dd6f458ef4a5dc262016aa28333b30f49",
-    ["linux/aarch64"]   = "0c17fa4f14c0d2cc9e9334f996fccdddc5da4459d768f3105c7ff0283c47bf62",
-    ["macos/x86_64"]    = "840535070200a944a6b582d258ee84608bd25c9f2b5d1cdddb58dfadb019675a",
-    ["macos/aarch64"]   = "d8b2f77f755d06e81a540834c5be22ed86f3c8a51a20396606c074303f8f9e2d",
-    ["windows/x86_64"]  = "6b64255e1bd690b09a135d44ac6b0d6bd4490728a8bad81904941d2789d394c0",
-  },
-}
-
-local function asset_url(major, release, os_name, arch)
-  return string.format(
-    "https://github.com/adoptium/temurin%s-binaries/releases/download/jdk-%s/"
-      .. "OpenJDK%sU-jdk_%s_%s_hotspot_%s.%s",
-    major, release.full, major, ASSET_ARCH[arch], ASSET_OS[os_name],
-    release.underscored, ASSET_EXT[os_name])
-end
-
---- The pinned majors, newest first, for a refusal that names them.
-local function known()
-  local versions = {}
-  for version in pairs(RELEASES) do versions[#versions + 1] = version end
-  table.sort(versions, function(left, right) return tonumber(left) > tonumber(right) end)
-  return table.concat(versions, ", ")
-end
-
---- Why this plugin cannot provide a JDK for the request, or nil when it can.
+--- Which JDK archive a request gets. Nothing here is written by hand:
+--- `daukle jdks:refresh --resolve` writes the table from the vendors' own
+--- release indexes, and daukle/jdks/supported.md lists what it holds.
 ---
---- @implNote Exists because the plugin sandbox has no pcall, so a dependent
---- plugin cannot ask `for_host` and survive the raise; it reports this reason
---- instead of failing. `for_host` raises exactly this, so the two cannot drift.
---- The two refusals differ: a version this plugin does not pin is answered by
---- the list; a version it pins but not for this host is answered by nothing the
---- user can change. An OLD version is almost always the wrong question:
---- "release" targets old bytecode from a modern JDK, which is why there is no
---- JDK 8 row and should not be.
---- @return string|nil
-local function problem_for_host(request)
-  local version = request.version
-  local os_name = request.os
-  local arch = request.arch
+--- @implNote one table module for every vendor, because daukle loads at most
+--- 64 modules for a plugin and all it requires, and daukle/gradle, which
+--- requires this module, stands at 62.
+local RELEASES = daukle.require("daukle/jdks/releases")
 
-  if RELEASES[version] == nil or DIGESTS[version] == nil then
-    return string.format('no pinned JDK for java "%s". This plugin pins %s.'
-                         .. ' To target an OLDER Java than the one it compiles with, set "release"'
-                         .. ' rather than asking for an old JDK: javac emits that bytecode itself',
-                         tostring(version), known())
+--- Temurin, which ships every platform but Java 8 on arm64 macOS and most
+--- arm64 Windows builds. Changing it is a breaking change for every project
+--- that names no vendor.
+local DEFAULT_VENDOR = "temurin"
+
+local function numbers_of(version)
+  local numbers = {}
+  for number in string.gmatch(version, "%d+") do numbers[#numbers + 1] = tonumber(number) end
+  return numbers
+end
+
+local function is_newer(left, right)
+  local left_numbers, right_numbers = numbers_of(left), numbers_of(right)
+  for index = 1, math.max(#left_numbers, #right_numbers) do
+    local left_number, right_number = left_numbers[index] or 0, right_numbers[index] or 0
+    if left_number ~= right_number then return left_number > right_number end
   end
-  if DIGESTS[version][os_name .. "/" .. arch] == nil then
-    return string.format('java %s is pinned, but Temurin publishes no %s %s build of it,'
-                         .. ' so there is nothing for this host to download',
-                         version, tostring(os_name), tostring(arch))
+  return false
+end
+
+local function feature_of(version)
+  return string.match(version, "^%d+")
+end
+
+local function sorted_keys(set, order)
+  local keys = {}
+  for key in pairs(set) do keys[#keys + 1] = key end
+  table.sort(keys, order)
+  return keys
+end
+
+local function provided_vendors()
+  return sorted_keys(RELEASES)
+end
+
+local function features_of(vendor)
+  local features = {}
+  for version in pairs(RELEASES[vendor]) do features[feature_of(version)] = true end
+  return sorted_keys(features, is_newer)
+end
+
+--- The releases of a vendor a request's version names, newest first: every
+--- one of a feature for `21`, the one release for `21.0.4`.
+local function named_releases(vendor, version)
+  local is_feature = version == feature_of(version)
+  local named = {}
+  for release in pairs(RELEASES[vendor]) do
+    if release == version or (is_feature and feature_of(release) == version) then named[release] = true end
+  end
+  return sorted_keys(named, is_newer)
+end
+
+local function platform_of(request)
+  local system = request.libc == "musl" and request.os .. "-musl" or request.os
+  return system .. "/" .. request.arch
+end
+
+--- The newest release a request names that its host has a build of.
+local function release_for(vendor, request)
+  local platform = platform_of(request)
+  for _, release in ipairs(named_releases(vendor, request.version)) do
+    if RELEASES[vendor][release][platform] ~= nil then return release end
   end
   return nil
 end
 
-local function for_host(request)
-  local why = problem_for_host(request)
-  if why ~= nil then error(why, 0) end
-
-  local version = request.version
-  local os_name = request.os
-  local release = RELEASES[version]
-  local key = os_name .. "/" .. request.arch
-
-  return {
-    url = asset_url(version, release, os_name, request.arch),
-    sha256 = DIGESTS[version][key],
-    home = string.format(HOMES[os_name], release.full),
-  }
+--- " <what> comes from a and b: set "vendor" to one of them", or nothing when
+--- no vendor is left to name.
+local function other_vendors(vendor, what, provides)
+  local others = {}
+  for _, other in ipairs(provided_vendors()) do
+    if other ~= vendor and provides(other) then others[#others + 1] = other end
+  end
+  if #others == 0 then return "" end
+  return string.format('. %s comes from %s: set "vendor"', what, table.concat(others, ", "))
 end
 
-return { for_host = for_host, problem_for_host = problem_for_host }
+local function missing_release_problem(vendor, version)
+  local feature = feature_of(version)
+  local same_feature = named_releases(vendor, feature)
+  local provided = #same_feature == 0 and "It provides " .. table.concat(features_of(vendor), ", ")
+    or "Of java " .. feature .. " it provides " .. table.concat(same_feature, ", ")
+  return string.format("%s provides no java %s. %s%s. A release published after this version of the"
+                       .. " plugin comes with its next one", vendor, version, provided,
+                       other_vendors(vendor, "java " .. version, function(other)
+                         return #named_releases(other, version) > 0
+                       end))
+end
+
+local function missing_build_problem(vendor, request)
+  local host = request.os .. " " .. request.arch .. (request.libc == "musl" and " musl" or "")
+  return string.format("%s provides no %s build of java %s%s", vendor, host, request.version,
+                       other_vendors(vendor, "One", function(other)
+                         return release_for(other, request) ~= nil
+                       end))
+end
+
+--- Why no JDK can be provided for the request, or nil when one can.
+---
+--- @implNote exists because the plugin sandbox has no pcall, so a dependent
+--- plugin cannot ask `for_host` and survive the raise. `for_host` raises
+--- exactly this, so the two cannot drift.
+--- @return string|nil
+local function problem_for_host(request)
+  local vendor = request.vendor or DEFAULT_VENDOR
+  if RELEASES[vendor] == nil then
+    return string.format('no java vendor "%s". This plugin provides %s', vendor,
+                         table.concat(provided_vendors(), ", "))
+  end
+  if #named_releases(vendor, request.version) == 0 then
+    return missing_release_problem(vendor, request.version)
+  end
+  if release_for(vendor, request) == nil then return missing_build_problem(vendor, request) end
+  return nil
+end
+
+--- The archive for `{ os, arch, version }` and, optionally, `vendor` and
+--- `libc = "musl"`: its `url`, its `sha256`, the JDK's `home` inside it, and
+--- the `vendor`, exact `version` and numeric `feature` release it is.
+local function for_host(request)
+  local problem = problem_for_host(request)
+  if problem ~= nil then error(problem, 0) end
+
+  local vendor = request.vendor or DEFAULT_VENDOR
+  local version = release_for(vendor, request)
+  local release = RELEASES[vendor][version]
+  local url_end, home_end, sha256 = table.unpack(release[platform_of(request)])
+  return { url = release.url .. url_end, sha256 = sha256, home = release.home .. home_end,
+           vendor = vendor, version = version, feature = tonumber(feature_of(version)) }
+end
+
+--- "musl" on a Linux host whose C library is musl, or nil.
+---
+--- @implNote core tells a plugin the system and not its C library, and a glibc
+--- JDK does not start on musl. The verbs are the caller's, because a module
+--- required across a plugin boundary has none. `ldd` names the loader of any
+--- program; asking a shell instead fails on Alpine, whose shell is BusyBox under
+--- a link that daukle.tool resolves.
+local function libc_of(host_os, tool, exec)
+  if host_os ~= "linux" then return nil end
+  local answer = exec(tool("ldd"), { "/bin/sh" }, { capture = true, check = false })
+  return string.find(answer.stdout, "musl", 1, true) ~= nil and "musl" or nil
+end
+
+local function platforms_of(release)
+  local platforms = {}
+  for _, key in ipairs(sorted_keys(release)) do
+    local system, arch = string.match(key, "^([%l%-]+)/([%w_]+)$")
+    if system ~= nil then
+      local os_name = string.match(system, "^%l+")
+      platforms[#platforms + 1] = { os = os_name, arch = arch, libc = os_name ~= system and "musl" or nil }
+    end
+  end
+  return platforms
+end
+
+--- What is supported, one row for each exact version of each vendor, newest
+--- first: `{ vendor, feature, version, platforms }`, a platform being
+--- `{ os, arch }`, with `libc = "musl"` for a musl build. Of the committed
+--- table, unless given another in its shape.
+local function rows(releases)
+  releases = releases or RELEASES
+  local listed = {}
+  for _, vendor in ipairs(sorted_keys(releases)) do
+    for _, version in ipairs(sorted_keys(releases[vendor], is_newer)) do
+      listed[#listed + 1] = { vendor = vendor, feature = tonumber(feature_of(version)), version = version,
+                              platforms = platforms_of(releases[vendor][version]) }
+    end
+  end
+  return listed
+end
+
+return {
+  rows = rows,
+  for_host = for_host,
+  problem_for_host = problem_for_host,
+  libc_of = libc_of,
+  releases = RELEASES,
+  is_newer = is_newer,
+  default_vendor = DEFAULT_VENDOR,
+}

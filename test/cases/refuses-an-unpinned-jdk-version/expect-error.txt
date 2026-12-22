@@ -1,1 +1,1 @@
-no pinned JDK for java "99". This plugin pins 25, 21, 17.
+temurin provides no java 99. It provides 

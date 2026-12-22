@@ -2,13 +2,14 @@ local jdks = daukle.require("lib/jdks")
 local settings = daukle.require("lib/settings")
 
 local function provision_jdk(context)
-  local version = settings.version_of(context)
   local pick = jdks.for_host{ os = context.host.os, arch = context.host.arch,
-                              version = version }
+                              libc = jdks.libc_of(context.host.os, daukle.tool, daukle.exec),
+                              vendor = settings.vendor_of(context),
+                              version = settings.version_of(context) }
   return daukle.provision{
     url = pick.url,
     sha256 = pick.sha256,
-    as = "temurin " .. version,
+    as = pick.vendor .. " " .. pick.version,
   }, pick
 end
 
@@ -41,6 +42,58 @@ local function run_tool(tool, argv, options)
   return daukle.exec(tool, argv, isolated)
 end
 
+--- The oldest JDK whose tools take long options, and whose javac takes --release.
+local FIRST_WITH_LONG_OPTIONS = 9
+
+--- Makes the folder javac writes classes to, which only Java 8's javac does not
+--- make itself.
+---
+--- @implNote daukle.write makes a folder only around a file. A manifest is the
+--- one file the jar tool leaves out of the archive it makes from that folder.
+local function prepare_output(pick, folder)
+  if pick.feature > 8 then return end
+  daukle.write{ path = folder .. "/META-INF/MANIFEST.MF", text = "Manifest-Version: 1.0\n" }
+end
+
+--- The arguments that make jar write `file`, up to where its content starts.
+local function jar_creation(pick, file, main_class)
+  if pick.feature < FIRST_WITH_LONG_OPTIONS then
+    if main_class ~= nil then return { "cfe", file, main_class } end
+    return { "cf", file }
+  end
+  local argv = { "--create", "--file", file }
+  if main_class ~= nil then
+    argv[#argv + 1] = "--main-class"
+    argv[#argv + 1] = main_class
+  end
+  return argv
+end
+
+local function jar_listing(pick, file)
+  if pick.feature < FIRST_WITH_LONG_OPTIONS then return { "tf", file } end
+  return { "--list", "--file", file }
+end
+
+--- The arguments that begin every javac, so that a compileArgs of the same
+--- option still wins: the annotation processing and the `release`.
+---
+--- @implNote JDK 23 stopped running a processor it finds on the class path
+--- unless processing is configured, so it is asked for; the older ones run it
+--- by default, and refuse the option up to a late update of each. JDK 8 has
+--- no --release, and its -source and -target do not hold back its own class
+--- library.
+local function compiler_arguments(pick, release)
+  local argv = {}
+  if pick.feature >= 21 then argv[1] = "-proc:full" end
+  if release == nil then return argv end
+  local options = pick.feature < FIRST_WITH_LONG_OPTIONS and { "-source", "-target" } or { "--release" }
+  for _, option in ipairs(options) do
+    argv[#argv + 1] = option
+    argv[#argv + 1] = release
+  end
+  return argv
+end
+
 --[[ One argument per source would cap a project at about 250 files, and
      raising that would not help: Windows refuses a command line over 32767
      characters, which at ordinary path lengths is fewer sources still. An
@@ -65,11 +118,12 @@ end
      costs no new acquisition and behaves the same on every platform.
      A nil return means the directory could not be read at all, which the
      caller reports as a missing source root rather than as a jar exit code. ]]
-local function listed_entries(jar_tool, archive, directory, suffix)
-  local created = run_tool(jar_tool, { "--create", "--file", archive, "-C", directory, "." },
-                           { check = false })
+local function listed_entries(jar_tool, pick, archive, directory, suffix)
+  local creation = jar_creation(pick, archive)
+  for _, argument in ipairs{ "-C", directory, "." } do creation[#creation + 1] = argument end
+  local created = run_tool(jar_tool, creation, { check = false })
   if created.code ~= 0 then return nil end
-  local listed = run_tool(jar_tool, { "--list", "--file", archive }, { capture = true })
+  local listed = run_tool(jar_tool, jar_listing(pick, archive), { capture = true })
   if listed.truncated then
     error('the listing of "' .. directory .. '" exceeded the 1 MiB daukle captures from a'
           .. ' tool, so it cannot be read in full: name "roots" explicitly for a tree'
@@ -87,7 +141,7 @@ end
 local function enumerated_sources(context, root, pick, source_root, archive)
   local jar_tool = root:tool(executable(context.host.os, pick, "jar"))
   local directory = context.root .. "/" .. source_root
-  local entries = listed_entries(jar_tool, archive, directory, ".java")
+  local entries = listed_entries(jar_tool, pick, archive, directory, ".java")
   if entries == nil then return nil end
   local paths = {}
   for index = 1, #entries do paths[index] = directory .. "/" .. entries[index] end
@@ -103,9 +157,9 @@ local PROBE_ARCHIVE = ".daukle-probe.jar"
 local function readable_directory(context, root, pick, directory)
   local jar_tool = root:tool(executable(context.host.os, pick, "jar"))
   local absolute = context.root .. "/" .. directory
-  local probed = run_tool(jar_tool,
-                          { "--create", "--file", PROBE_ARCHIVE, "-C", absolute, "." },
-                          { check = false })
+  local creation = jar_creation(pick, PROBE_ARCHIVE)
+  for _, argument in ipairs{ "-C", absolute, "." } do creation[#creation + 1] = argument end
+  local probed = run_tool(jar_tool, creation, { check = false })
   if probed.code ~= 0 then return nil end
   return absolute
 end
@@ -122,6 +176,9 @@ end
 return {
   provision_jdk = provision_jdk,
   executable = executable,
+  prepare_output = prepare_output,
+  jar_creation = jar_creation,
+  compiler_arguments = compiler_arguments,
   source_argfile = source_argfile,
   run_tool = run_tool,
   enumerated_sources = enumerated_sources,

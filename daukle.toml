@@ -1,0 +1,10 @@
+schema = 1
+project = "daukle/java"
+version = "0.0.0"
+
+[modules]
+
+[plugins]
+jdks = { path = "./tools/jdks", requires = { java = { path = "." } } }
+
+[toolchains.jdks]

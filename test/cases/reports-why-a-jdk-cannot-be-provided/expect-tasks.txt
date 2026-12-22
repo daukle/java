@@ -1,3 +1,12 @@
-probe:pinned-has-no-problem
-probe:unpinned-is-explained
-probe:missing-host-build-is-explained
+probe:provided-has-no-problem
+probe:missing-feature-is-explained
+probe:missing-exact-version-names-what-exists
+probe:missing-host-build-names-the-vendors-that-have-one
+probe:missing-musl-build-is-explained
+probe:unknown-vendor-is-explained
+probe:exact-version-picks-the-published-archive
+probe:feature-picks-its-newest-release
+probe:musl-is-recognised
+probe:glibc-is-recognised
+probe:only-linux-is-asked
+probe:rows-name-feature-and-platforms

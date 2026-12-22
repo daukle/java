@@ -1,4 +1,4 @@
-daukle.plugin{ api = 1, uses = { "provision", "artifact", "exec", "write", "read", "parse", "env" },
+daukle.plugin{ api = 1, uses = { "provision", "artifact", "exec", "write", "read", "parse", "env", "tool" },
                exports = { "lib/jdks", "lib/launcher", "lib/entries" } }
 
 local jdks = daukle.require("lib/jdks")
@@ -25,7 +25,7 @@ daukle.toolchain{
     classpaths.checked_classpath(config.classpath, "classpath")
     classpaths.checked_classpath(config.testClasspath, "testClasspath")
     jdks.for_host{ os = context.host.os, arch = context.host.arch,
-                   version = settings.version_of(context) }
+                   vendor = settings.vendor_of(context), version = settings.version_of(context) }
     return {}
   end,
 }
@@ -36,15 +36,6 @@ local SOURCE_ARGFILE = ".daukle-sources.args"
 local TEST_SOURCE_ARGFILE = ".daukle-test-sources.args"
 local CLASSES = "classes"
 local TEST_CLASSES = "test-classes"
-
---- Passed first to every javac, so a compileArgs "-proc" still wins.
----
---- @implNote the default changed under the same manifest: JDK 21 runs a
---- processor found on the class path and JDK 25 runs none unless processing is
---- configured. Every pinned JDK accepts this flag, 17.0.13 included although
---- JDK 17's own page does not list it, and a compile with no processor is
---- byte-identical with or without it.
-local ANNOTATION_PROCESSING = "-proc:full"
 
 local function artifact_name(project, suffix)
   local last = string.match(project, "([^/]+)$")
@@ -95,13 +86,9 @@ daukle.task{
       end
     end
 
-    local argv = { ANNOTATION_PROCESSING, "-d", CLASSES,
-                   "-sourcepath", context.root .. "/" .. source_root }
-    local release = settings.release_of(config)
-    if release ~= nil then
-      argv[#argv + 1] = "--release"
-      argv[#argv + 1] = release
-    end
+    jdk_tools.prepare_output(pick, CLASSES)
+    local argv = settings.append_args(jdk_tools.compiler_arguments(pick, settings.release_of(config)),
+                                      { "-d", CLASSES, "-sourcepath", context.root .. "/" .. source_root })
     local classpath = classpaths.classpath_argument(context,
                                                     classpaths.classpath_of(context, config,
                                                                             "classpath"))
@@ -131,15 +118,12 @@ daukle.task{
   run = function(context)
     local root, pick = jdk_tools.provision_jdk(context)
     local config = settings.config_of(context)
-    local argv = { "--create", "--file", artifact_name(context.project) }
     --[[ A library has no entry point, which is D-74's finding one task over:
          Gradle's jar needs no main class and writes Main-Class only when given
          one. java:run still requires it, because a run target genuinely needs
          one. D-81. ]]
-    if config.main ~= nil then
-      argv[#argv + 1] = "--main-class"
-      argv[#argv + 1] = settings.main_of(config)
-    end
+    local main_class = config.main ~= nil and settings.main_of(config) or nil
+    local argv = jdk_tools.jar_creation(pick, artifact_name(context.project), main_class)
     settings.append_args(argv, config.jarArgs, "jarArgs")
     argv[#argv + 1] = "-C"
     argv[#argv + 1] = CLASSES
@@ -173,13 +157,9 @@ daukle.task{
             .. ' the tests live elsewhere', 0)
     end
 
-    local argv = { ANNOTATION_PROCESSING, "-d", TEST_CLASSES,
-                   "-sourcepath", context.root .. "/" .. source_root }
-    local release = settings.release_of(config)
-    if release ~= nil then
-      argv[#argv + 1] = "--release"
-      argv[#argv + 1] = release
-    end
+    jdk_tools.prepare_output(pick, TEST_CLASSES)
+    local argv = settings.append_args(jdk_tools.compiler_arguments(pick, settings.release_of(config)),
+                                      { "-d", TEST_CLASSES, "-sourcepath", context.root .. "/" .. source_root })
     --[[ The launcher is last so a project that pins its own junit in
          testClasspath compiles against that one, and a project that pins
          nothing still compiles. ]]
@@ -188,7 +168,7 @@ daukle.task{
                                                        settings.test_resource_root_of })
     local entries = classpaths.appended({ CLASSES }, resources)
     classpaths.appended(entries, classpaths.test_classpath_entries(context, config))
-    entries[#entries + 1] = classpaths.launcher_jar()
+    entries[#entries + 1] = classpaths.launcher_jar(pick.feature)
     argv[#argv + 1] = "-cp"
     argv[#argv + 1] = classpaths.classpath_argument(context, entries)
     settings.append_args(argv, config.compileArgs, "compileArgs")
@@ -216,7 +196,7 @@ daukle.task{
 
     --[[ java -jar ignores -cp, so the project classpath goes to the launcher's
          own option rather than to the JVM. ]]
-    local argv = { "-jar", classpaths.launcher_jar(), "execute",
+    local argv = { "-jar", classpaths.launcher_jar(pick.feature), "execute",
                    "--class-path", classpaths.classpath_argument(context, entries),
                    "--scan-class-path", TEST_CLASSES,
                    "--details=summary", "--fail-if-no-tests" }
@@ -252,8 +232,7 @@ daukle.task{
             .. ' the sources live elsewhere', 0)
     end
 
-    local argv = settings.append_args({ "--create", "--file",
-                                        artifact_name(context.project, "-sources") },
+    local argv = settings.append_args(jdk_tools.jar_creation(pick, artifact_name(context.project, "-sources")),
                                       config.jarArgs, "jarArgs")
     argv[#argv + 1] = "-C"
     argv[#argv + 1] = sources

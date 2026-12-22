@@ -99,8 +99,8 @@ local function test_classpath_entries(context, config)
                   classpath_of(context, config, "testClasspath"))
 end
 
-local function launcher_jar()
-  local pin = launcher.jar()
+local function launcher_jar(feature)
+  local pin = launcher.jar(feature)
   return daukle.artifact{ url = pin.url, sha256 = pin.sha256, as = pin.as }
 end
 

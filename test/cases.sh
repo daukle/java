@@ -36,8 +36,11 @@ fail() {
 stage_plugin() {
   mkdir -p "$1/plugins/java"
   cp "$root/plugin.lua" "$1/plugins/java/plugin.lua"
-  if [ -d "$root/lib" ]; then
-    cp -R "$root/lib" "$1/plugins/java/lib"
+  cp -R "$root/lib" "$1/plugins/java/lib"
+  mkdir -p "$1/plugins/java/daukle/jdks"
+  cp "$root/daukle/jdks/releases.lua" "$1/plugins/java/daukle/jdks/releases.lua"
+  if [ -d "$1/plugins/jdks-probe" ]; then
+    cp -R "$root/tools/jdks/lib" "$1/plugins/jdks-probe/lib"
   fi
 }
 
@@ -269,6 +272,12 @@ for case_dir in "$root"/test/cases/*/; do
   [ -d "$case_dir" ] || continue
   run_case "${case_dir%/}"
 done
+
+if (cd "$root" && "$daukle" jdks:check >/dev/null); then
+  passed=$((passed + 1))
+else
+  fail "jdks:check" "the list of supported JDKs does not say what the table holds"
+fi
 
 echo "$passed passed, $failed failed, $skipped skipped"
 [ "$failed" -eq 0 ]
