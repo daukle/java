@@ -1,8 +1,13 @@
 name: JDK downloads
 
-# Weekly and not on a push: it asks the vendors about every committed download, and a push changes
-# nothing they publish.
+# On a pull request that touches the table, because nobody reads its rows, and weekly, because
+# vendors replace and withdraw downloads and release new versions without a push here.
 on:
+  pull_request:
+    paths:
+      - 'lib/jdk_releases.lua'
+      - 'daukle/jdks/**'
+      - 'tools/jdks/**'
   schedule:
     - cron: '23 3 * * 1'
   workflow_dispatch:
@@ -23,5 +28,17 @@ jobs:
       cmake_test: ''
       post_test: '.daukle/build/daukle jdks:verify'
       apt_packages: libcurl4-openssl-dev
-    secrets:
-      envPAT: ${{ secrets.PAT }}
+
+  news:
+    if: github.event_name != 'pull_request'
+    uses: intisy/workflows/.github/workflows/test.yml@main
+    with:
+      toolchains: cmake
+      extra_repository: daukle/daukle
+      extra_ref: development
+      extra_path: .daukle
+      cmake_configure: '-S .daukle -B .daukle/build -DCMAKE_BUILD_TYPE=Release'
+      cmake_build: '--build .daukle/build --config Release'
+      cmake_test: ''
+      post_test: '.daukle/build/daukle jdks:news'
+      apt_packages: libcurl4-openssl-dev
