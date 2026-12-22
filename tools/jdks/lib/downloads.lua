@@ -33,14 +33,19 @@ local function has_github_token()
 end
 
 --- @implNote curl's list has quotes and options of its own, so an address
---- with any other character is refused here and not escaped.
+--- with any other character is refused and not escaped.
+local function require_plain(urls)
+  for _, url in ipairs(urls) do
+    if string.match(url, "^https://[%w%-%._/:%%+?&=,]+$") == nil then
+      error("no address to download from: " .. string.format("%q", url), 0)
+    end
+  end
+end
+
 local function curl_list(urls)
   local lines = { 'write-out = "%{exitcode} %{http_code} %{filename_effective}\\n"' }
   local authorized = false
   for index, url in pairs(urls) do
-    if string.match(url, "^https://[%w%-%._/:%%+?&=,]+$") == nil then
-      error("no address to download from: " .. string.format("%q", url), 0)
-    end
     authorized = authorized or is_github_api(url)
     lines[#lines + 1] = string.format('url = "%s"\noutput = "%s%d"', url, FOLDER, index)
   end
@@ -68,6 +73,7 @@ end
 --- Fetches every url, or the bytes `range` of each, and returns the files in
 --- the same order, relative to the task's folder.
 function downloads.files(urls, range)
+  require_plain(urls)
   local curl = daukle.tool("curl")
   local arguments = range ~= nil and { "--range", range, "--max-filesize", LARGEST_PART } or {}
   for _, option in ipairs(OPTIONS) do arguments[#arguments + 1] = option end
