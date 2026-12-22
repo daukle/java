@@ -8,4 +8,5 @@ version = "1.0.0"
 java = "./plugins/java"
 
 [toolchains.java]
-version = "9"
+version = "16"
+vendor = "corretto"
