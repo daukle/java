@@ -1,0 +1,27 @@
+name: JDK downloads
+
+# Weekly and not on a push: it asks the vendors about every committed download, and a push changes
+# nothing they publish.
+on:
+  schedule:
+    - cron: '23 3 * * 1'
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  verify:
+    uses: intisy/workflows/.github/workflows/test.yml@main
+    with:
+      toolchains: cmake
+      extra_repository: daukle/daukle
+      extra_ref: development
+      extra_path: .daukle
+      cmake_configure: '-S .daukle -B .daukle/build -DCMAKE_BUILD_TYPE=Release'
+      cmake_build: '--build .daukle/build --config Release'
+      cmake_test: ''
+      post_test: '.daukle/build/daukle jdks:verify'
+      apt_packages: libcurl4-openssl-dev
+    secrets:
+      envPAT: ${{ secrets.PAT }}
