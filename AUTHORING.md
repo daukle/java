@@ -164,7 +164,7 @@ rows and nobody writes it by hand:
 | --- | --- |
 | `daukle jdks:refresh --resolve` | reads every vendor's release index over TLS, rewrites the table and the list, and names every row it marked as withdrawn and every feature release that moved |
 | `daukle jdks:check` | offline: both files are byte for byte what a refresh writes for the rows in them, and every address is the vendor's; `test/cases.sh` runs it |
-| `daukle jdks:review` | holds the two files in `proposed/` against this table; `jdks.yml` runs it for a pull request |
+| `daukle jdks:review` | holds the two files in `proposed/` against this table, and refuses a pull request that `proposed/files.txt` says changes more; `jdks.yml` writes the three and runs it |
 | `daukle jdks:verify` | compares every part of every row with what its vendor publishes now; `jdks.yml` runs it weekly |
 | `daukle jdks:news` | names the Java versions vendors released since the last refresh; `jdks.yml` runs it weekly |
 
@@ -178,15 +178,16 @@ run needs more than half of them.
 
 **A table may only grow.** `jdks:review` lets every old row stay as it is and in its order, but for the
 mark of a withdrawn build and an address its vendor moved with the digest unchanged. A new row must be
-listed by its vendor now, in every part, and stands behind the builds of its version. No feature
-release may move backwards, so a pull request with a refresh that was told so by name fails here, and
-a person decides.
+listed by its vendor now, in every part. It stands behind the older builds of its version, and no
+build of that version the vendor lists may be left out, because the first one is the exact version for
+good. No feature release may move backwards, so a pull request with a refresh that was told so by name
+fails here, and a person decides.
 
 **The target branch judges a pull request, not the pull request itself.** `jdks.yml` runs on
 `pull_request_target`: the target branch's workflow, tools and `lib/jdks.lua`, over the proposed files
-read as text. A change to the table therefore comes alone, and a change to `tools/jdks`,
-`lib/jdks.lua` or the workflow is read by a person, because this check cannot judge it. A direct push
-to a branch is not reviewed at all.
+read as text. A change to the table comes alone, and every other file is read by a person, because
+this check cannot judge it: it fails on a pull request that changes anything else, such as
+`tools/jdks`, `lib/jdks.lua` or the workflow itself. A direct push to a branch is not reviewed at all.
 
 **A row takes its version from what the vendor states about the build, never from a file name that
 says something else.** Amazon left Java's fourth number out of its names until October 2026, so

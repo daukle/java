@@ -18,6 +18,8 @@ probe:a-retreat-can-be-accepted-by-name-alone
 probe:a-feature-with-nothing-left-is-a-retreat
 probe:a-move-forward-is-listed-and-allowed
 probe:a-new-listed-build-behind-may-follow
+probe:a-listed-build-of-a-new-version-may-not-be-left-out
+probe:a-version-nobody-touched-is-not-asked-for
 probe:a-mark-may-follow
 probe:a-changed-part-may-not-follow
 probe:new-marked-and-moved-rows-are-compared-with-the-vendors

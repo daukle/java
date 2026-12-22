@@ -23,6 +23,12 @@ local function indexed(archives)
   return index
 end
 
+local function builds_in(archives)
+  local builds = {}
+  for _, archive in ipairs(archives) do builds[build_line(archive)] = true end
+  return builds
+end
+
 --- What happened to a row that was there before, or nil.
 ---
 --- @implNote an address may follow its vendor's as long as the digest stays;
@@ -49,8 +55,7 @@ end
 --- @implNote an exact version is its first build, so a new build in front of an
 --- old one would move every project pinned to that version.
 local function append_intruders(breaches, before, after)
-  local known, builds, newcomer = indexed(before), {}, {}
-  for _, old in ipairs(before) do builds[build_line(old)] = true end
+  local known, builds, newcomer = indexed(before), builds_in(before), {}
   for _, archive in ipairs(after) do
     local version = version_line(archive)
     if known[collection.identity_of(archive)] == nil and archive.withdrawn then
@@ -66,11 +71,28 @@ local function append_intruders(breaches, before, after)
   end
 end
 
+--- @implNote the oldest of several new builds has to come first for the same
+--- reason, as a refresh puts it.
+local function append_disorder(breaches, before, after, is_newer)
+  local builds, last = builds_in(before), {}
+  for _, archive in ipairs(after) do
+    local version = version_line(archive)
+    if not builds[build_line(archive)] then
+      if last[version] ~= nil and is_newer(last[version], archive.build) then
+        breaches[#breaches + 1] = collection.described(archive) .. " is new and stands behind the newer build "
+          .. last[version]
+      end
+      last[version] = archive.build
+    end
+  end
+end
+
 --- One line for each way the table after does not follow from the one before.
-function succession.breaches(before, after)
+function succession.breaches(before, after, is_newer)
   local breaches = {}
   append_changes(breaches, before, after)
   append_intruders(breaches, before, after)
+  append_disorder(breaches, before, after, is_newer)
   return breaches
 end
 
@@ -85,6 +107,19 @@ function succession.changed(before, after)
     end
   end
   return changed
+end
+
+--- One line per archive a vendor lists of a version that has new rows, and
+--- that is in neither table: added later, it could no longer stand first.
+function succession.omissions(before, after, published, is_newer)
+  local touched, omissions = {}, {}
+  for _, archive in ipairs(collection.additions(before, after, is_newer)) do touched[version_line(archive)] = true end
+  for _, archive in ipairs(collection.additions(after, published, is_newer)) do
+    if touched[version_line(archive)] then
+      omissions[#omissions + 1] = collection.described(archive) .. ": its vendor lists it, and the table leaves it out"
+    end
+  end
+  return omissions
 end
 
 local function newest_builds(archives, is_newer)

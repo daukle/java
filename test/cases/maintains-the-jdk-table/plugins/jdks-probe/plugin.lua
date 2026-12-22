@@ -106,11 +106,19 @@ announce_when("probe:a-move-forward-is-listed-and-allowed",
   and #succession.retreats(forward, "") == 0)
 
 announce_when("probe:a-new-listed-build-behind-may-follow",
-  #succession.breaches(COMMITTED, { NEWEST, archive(), REBUILT }) == 0)
-announce_when("probe:a-mark-may-follow", #succession.breaches(COMMITTED, { archive({ withdrawn = true }) }) == 0)
+  #succession.breaches(COMMITTED, { NEWEST, archive(), REBUILT }, jdks.is_newer) == 0)
+local OLDER_BUILD = archive({ version = "21.0.5", build = "6" })
+announce_when("probe:a-listed-build-of-a-new-version-may-not-be-left-out",
+  is_named(succession.omissions(COMMITTED, BOTH, { OLDER_BUILD, NEWEST, archive() }, jdks.is_newer),
+           "temurin 21.0.5+6 linux/x86_64: its vendor lists it, and the table leaves it out"))
+announce_when("probe:a-version-nobody-touched-is-not-asked-for",
+  #succession.omissions(COMMITTED, COMMITTED, { OLDER_BUILD, archive() }, jdks.is_newer) == 0
+  and #succession.omissions(COMMITTED, BOTH, BOTH, jdks.is_newer) == 0)
+announce_when("probe:a-mark-may-follow",
+  #succession.breaches(COMMITTED, { archive({ withdrawn = true }) }, jdks.is_newer) == 0)
 announce_when("probe:a-changed-part-may-not-follow",
-  is_named(succession.breaches(COMMITTED, { archive({ sha256 = SECOND }) }), "has another sha256")
-  and is_named(succession.breaches(COMMITTED, { archive({ home = "jdk" }) }), "has another folder"))
+  is_named(succession.breaches(COMMITTED, { archive({ sha256 = SECOND }) }, jdks.is_newer), "has another sha256")
+  and is_named(succession.breaches(COMMITTED, { archive({ home = "jdk" }) }, jdks.is_newer), "has another folder"))
 announce_when("probe:new-marked-and-moved-rows-are-compared-with-the-vendors",
   #succession.changed(BOTH, { NEWEST, archive({ withdrawn = true }), REBUILT }) == 2
   and #succession.changed(COMMITTED, { archive({ url = "https://github.com/adoptium/temurin21/d.tar.gz" }) }) == 1

@@ -27,8 +27,10 @@ local LIST = "supported.md"
 local REPORT = "refresh.txt"
 local REPORT_ARCHIVE = "refresh.tar"
 
---- Where the workflow puts the two files of a pull request, as data.
+--- Where the workflow puts the two files of a pull request, as data, and the
+--- names of all the files it changes.
 local PROPOSED = "proposed/"
+local PROPOSED_FILES = PROPOSED .. "files.txt"
 
 daukle.toolchain{ name = "jdks", generate = function() return {} end }
 
@@ -128,12 +130,22 @@ daukle.task{ name = "jdks:check", run = function() check() end }
 local UNPUBLISHED = "the table is not what the vendors publish; where a vendor changed its list since the last refresh,"
   .. " run daukle jdks:refresh --resolve"
 
+local function unjudged_files(names)
+  local judged, unjudged = { ["lib/" .. TABLE] = true, ["daukle/jdks/" .. LIST] = true }, {}
+  for name in string.gmatch(names, "[^\n]+") do
+    if not judged[name] then unjudged[#unjudged + 1] = name end
+  end
+  return unjudged
+end
+
 daukle.task{
   name = "jdks:review",
   run = function()
+    refuse("A change to the table comes alone, and every other file is read by a person, because this check cannot"
+           .. " judge it", unjudged_files(daukle.read(PROPOSED_FILES)))
     local before, after = check(), checked_rows(PROPOSED .. TABLE, PROPOSED .. LIST)
     refuse("the proposed table does not follow from this one, whose rows stay as they are, in their order, but for the"
-           .. " mark of a withdrawn build", succession.breaches(before, after))
+           .. " mark of a withdrawn build", succession.breaches(before, after, jdks.is_newer))
     local moves = succession.moves(before, after, jdks.is_newer)
     refuse(RETREAT, succession.move_lines(succession.retreats(moves, "")))
     local changed = succession.changed(before, after)
@@ -141,6 +153,7 @@ daukle.task{
 
     local now = published.archives(web)
     refuse_untrustworthy(before, now)
+    refuse(UNPUBLISHED, succession.omissions(before, after, now, jdks.is_newer))
     local listed = collection.listed(collection.additions(before, changed, jdks.is_newer), now)
     homes.add(listed, {})
     refuse(UNPUBLISHED, collection.differences(changed, now))
