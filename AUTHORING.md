@@ -126,13 +126,19 @@ and `daukle/jdks/supported.md` lists what every vendor has for every platform.
 | `"21.0.4"` | the first build of it that came to the table: a fixed pin |
 | `"21.0.4+9.1"` | that build, for a version a vendor built again |
 
-**An exact version never moves.** A rebuild becomes a row of its own, and a build its vendor
-withdraws stays in the table: a feature release passes over it, an exact version still names it, and
-the acquisition report then says `withdrawn by its vendor`. The download may be gone all the same.
+**An exact version stays where it is on a platform.** A rebuild becomes a row of its own, and a build
+its vendor withdraws stays in the table: a feature release passes over it, an exact version still
+names it, and the acquisition report then says `withdrawn by its vendor` and which rebuild can be
+named instead. The download may be gone all the same.
 
-**A feature release can differ by platform**, where a vendor built its newest release for some
-platforms alone: Temurin's 21 on arm64 Windows is one release behind. The acquisition report names
-the exact version and build; write an exact version where every machine must have the same one.
+**Only a version with its build, `"21.0.4+7"`, is one build everywhere.** Where a vendor rebuilt a
+version for some platforms alone, the exact version is a different build on each: Temurin's 17.0.9 is
+build 9.1 on Windows and 9 elsewhere. And a vendor that adds an older build for a platform later
+moves the exact version on that platform to it, because the older build stands first.
+
+**A feature release differs by platform** where a vendor built its newest release for some alone:
+Temurin's 21 on arm64 Windows is one release behind. The acquisition report names the exact version
+and build.
 
 **`version` is which JDK COMPILES and `release` is which bytecode comes OUT.** `javac --release 8`
 from a modern JDK emits Java 8 classes with Java 8's API signatures, so a library that targets an
@@ -140,25 +146,47 @@ old Java does not need an old JDK. A project that wants the old compiler itself 
 
 **`version` may be left out, and then it is 21; `vendor` may be, and then it is Temurin**, which
 builds nearly every platform. Neither default is read from the host, and changing one is a breaking
-change. A refresh that moves a feature release is not: since version 2 that is what a feature release
-means, and a project that must not move writes an exact version. The plugin's own version stands in
-`daukle.toml`, and a release is a tag of that number.
+change.
+
+**Under a range such as `^2` a feature release, or a version left out, moves by itself.** daukle keeps
+no lock for a plugin range, so the next release of this plugin brings its newer builds to a project
+nobody changed, and two machines can differ until both have it. A project that must keep its JDK
+writes an exact version.
+
+**A release whose table moved a feature release is a minor one at least**, never a patch, and its
+notes list every move, which `jdks:refresh` prints at its end. A move backwards is never ordinary. The
+plugin's own version stands in `daukle.toml`, and a release is a tag of that number.
 
 **Every archive is pinned by the sha256 its vendor publishes.** `lib/jdk_releases.lua` holds the
 rows and nobody writes it by hand:
 
 | command | does |
 | --- | --- |
-| `daukle jdks:refresh --resolve` | reads every vendor's release index over TLS and rewrites the table and the list |
+| `daukle jdks:refresh --resolve` | reads every vendor's release index over TLS, rewrites the table and the list, and names every row it marked as withdrawn and every feature release that moved |
 | `daukle jdks:check` | offline: both files are byte for byte what a refresh writes for the rows in them, and every address is the vendor's; `test/cases.sh` runs it |
-| `daukle jdks:verify` | compares every part of every row with what its vendor publishes now; `jdks.yml` runs it weekly and on a pull request that touches the table |
+| `daukle jdks:review` | holds the two files in `proposed/` against this table; `jdks.yml` runs it for a pull request |
+| `daukle jdks:verify` | compares every part of every row with what its vendor publishes now; `jdks.yml` runs it weekly |
 | `daukle jdks:news` | names the Java versions vendors released since the last refresh; `jdks.yml` runs it weekly |
 
 A refresh is refused where a vendor publishes another digest for something already in the table,
-because published bytes do not change, and where a vendor's pages list less than nine tenths of what
-they listed, because that is a broken page. All but `jdks:check` need `curl`, and `refresh` and
-`verify` `tar`, on `PATH`. GitHub's API allows 60 requests an hour without a `GITHUB_TOKEN`, and one
+because published bytes do not change; where a vendor's pages list less than nine tenths of what they
+listed, because that is a broken page; and where the newest build of a feature release is no longer
+listed. For the last, look at the vendor's page, and if the build was withdrawn, say so by name:
+`DAUKLE_JDKS_WITHDRAWN="temurin 21.0.13.1"`, several with commas between. All but `jdks:check` need
+`curl` and `tar` on `PATH`. GitHub's API allows 60 requests an hour without a `GITHUB_TOKEN`, and one
 run needs more than half of them.
+
+**A table may only grow.** `jdks:review` lets every old row stay as it is and in its order, but for the
+mark of a withdrawn build and an address its vendor moved with the digest unchanged. A new row must be
+listed by its vendor now, in every part, and stands behind the builds of its version. No feature
+release may move backwards, so a pull request with a refresh that was told so by name fails here, and
+a person decides.
+
+**The target branch judges a pull request, not the pull request itself.** `jdks.yml` runs on
+`pull_request_target`: the target branch's workflow, tools and `lib/jdks.lua`, over the proposed files
+read as text. A change to the table therefore comes alone, and a change to `tools/jdks`,
+`lib/jdks.lua` or the workflow is read by a person, because this check cannot judge it. A direct push
+to a branch is not reviewed at all.
 
 **A row takes its version from what the vendor states about the build, never from a file name that
 says something else.** Amazon left Java's fourth number out of its names until October 2026, so

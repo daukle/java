@@ -19,7 +19,7 @@ main = "example.Main"
 
 | key | meaning |
 | --- | --- |
-| `version` | which JDK to provision: a feature release such as `"21"`, or an exact one such as `"21.0.4"`, which never moves. Left out, it is 21 |
+| `version` | which JDK to provision: a feature release such as `"21"`, or an exact one such as `"21.0.4"`. Left out, it is 21 |
 | `vendor` | whose JDK: `temurin` (left out, it is this), `corretto`, `zulu`, `sapmachine`, `semeru`, `microsoft`, `oracle` or `graalvm` |
 | `release` | the Java source and target level. **This is enough to target an old Java**; an old `version` is for the old compiler itself |
 | `sourceRoot` | defaults to `src/main/java` |
@@ -32,8 +32,23 @@ main = "example.Main"
 | `classpath`, `testClasspath` | pinned entries, normally written by `daukle/maven` |
 | `compileArgs`, `runArgs`, `jarArgs`, `testArgs` | passed straight through |
 
+**Under `^2` a feature release, or a version left out, moves by itself** to the newest build the next
+release of this plugin knows. To keep a JDK, write its exact version; `"21.0.4+7"`, with the build, is
+the same build on every platform.
+
 [Every version of every vendor, by platform](../daukle/jdks/supported.md) is a generated list. A
 release newer than it comes with the next version of this plugin.
+
+## Coming from version 1
+
+Version 1 knew three JDKs, and `"17"`, `"21"` and `"25"` were exact. The same text now means the newest
+build. These lines keep the JDK a project had:
+
+| was | keeps it |
+| --- | --- |
+| `version = "17"` | `version = "17.0.13"` |
+| `version = "21"`, or none | `version = "21.0.5"` |
+| `version = "25"` | `version = "25.0.4.1"` |
 
 ## Tasks
 
