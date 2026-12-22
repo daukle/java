@@ -31,13 +31,55 @@ fail() {
   failed=$((failed + 1))
 }
 
-# This plugin is multi-file, so the whole plugin directory is staged rather
-# than the single plugin.lua the other repositories copy.
+# The asset publish.yml releases, made by its own command, so that every case
+# runs on what a consumer downloads and a file left out of it fails them.
+package_plugin() {
+  command=$(sed -n "s/^ *post_build: '\(.*\)'$/\1/p" "$root/.github/workflows/publish.yml")
+  (cd "$root" && eval "$(echo "$command" | sed 's#dist#test/.work/dist#g')")
+  mkdir -p "$work/plugin"
+  tar -xf "$work/dist/plugin.lua" -C "$work/plugin"
+}
+
+# Core's example harness stages plugin.lua and lib/, the asset is a tar of its
+# own, and a source checkout holds what is committed. One list for all three.
+check_package() {
+  (cd "$work/plugin" && find . -type f | sort) >"$work/published.txt"
+  (cd "$root" && find ./plugin.lua ./lib -type f | sort) >"$work/staged.txt"
+  if ! diff "$work/published.txt" "$work/staged.txt" >&2; then
+    fail "package" "the published asset and the files the examples stage differ"
+    return
+  fi
+  if ! git -C "$root" rev-parse --git-dir >/dev/null 2>&1; then
+    echo "skip package: no git checkout to compare the committed files with" >&2
+    skipped=$((skipped + 1))
+    return
+  fi
+  git -C "$root" archive --worktree-attributes "$(git -C "$root" write-tree)" plugin.lua lib \
+    | tar -tf - | sed -n 's#^\(.*[^/]\)$#./\1#p' | sort >"$work/committed.txt"
+  if ! diff "$work/published.txt" "$work/committed.txt" >&2; then
+    fail "package" "the published asset and the committed files differ"
+    return
+  fi
+  passed=$((passed + 1))
+}
+
 stage_plugin() {
-  mkdir -p "$1/plugins/java"
-  cp "$root/plugin.lua" "$1/plugins/java/plugin.lua"
-  if [ -d "$root/lib" ]; then
-    cp -R "$root/lib" "$1/plugins/java/lib"
+  mkdir -p "$1/plugins"
+  cp -R "$work/plugin" "$1/plugins/java"
+  if [ -d "$1/plugins/jdks-probe" ]; then
+    cp -R "$root/tools/jdks/lib/." "$1/plugins/jdks-probe/lib"
+  fi
+  # A case's shipped/ replaces modules of the plugin, which is how a case has a
+  # table with what the real one does not hold. The maintenance tasks run on a
+  # project laid out as this repository, so such a case gets those files too.
+  if [ -d "$1/shipped" ]; then
+    cp -R "$1/shipped/." "$1/plugins/java"
+  fi
+  if [ -d "$1/tools" ]; then
+    cp "$root/plugin.lua" "$1/plugin.lua"
+    cp -R "$root/lib/." "$1/lib"
+    cp -R "$root/tools/." "$1/tools"
+    cp -R "$1/repository/." "$1"
   fi
 }
 
@@ -59,6 +101,12 @@ run_case() {
   case_dir=$1
   name=$(basename "$case_dir")
 
+  if [ -f "$case_dir/not-on.txt" ] && grep -qxF "$(uname -sm)" "$case_dir/not-on.txt"; then
+    echo "skip $name: no such JDK is published for $(uname -sm)" >&2
+    skipped=$((skipped + 1))
+    return
+  fi
+
   # daukle.lua too, because a Lua manifest is the one shape that makes
   # daukle.manifest name a file daukle.parse refuses, and the entry tasks are
   # registered from a chunk that reads it.
@@ -73,7 +121,7 @@ run_case() {
            "$sandbox/task.txt" "$sandbox/produces.txt" "$sandbox/contains.txt" \
            "$sandbox/expect-task-error.txt" "$sandbox/expect-output.txt" \
            "$sandbox/expect-tasks.txt" "$sandbox/expect-no-tasks.txt" \
-           "$sandbox/env.txt"
+           "$sandbox/env.txt" "$sandbox/not-on.txt"
     stage_plugin "$sandbox"
 
     if [ -f "$case_dir/expect-error.txt" ]; then
@@ -265,10 +313,18 @@ compare_expected() {
 }
 
 rm -rf "$work"
+package_plugin
+check_package
 for case_dir in "$root"/test/cases/*/; do
   [ -d "$case_dir" ] || continue
   run_case "${case_dir%/}"
 done
+
+if (cd "$root" && "$daukle" jdks:check >/dev/null); then
+  passed=$((passed + 1))
+else
+  fail "jdks:check" "the list of supported JDKs does not say what the table holds"
+fi
 
 echo "$passed passed, $failed failed, $skipped skipped"
 [ "$failed" -eq 0 ]

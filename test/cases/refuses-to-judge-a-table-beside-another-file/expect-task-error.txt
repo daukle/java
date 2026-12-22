@@ -1,0 +1,2 @@
+A change to the table comes alone, and every other file is read by a person, because this check cannot judge it:
+tools/jdks/plugin.lua

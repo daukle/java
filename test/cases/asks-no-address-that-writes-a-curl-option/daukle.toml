@@ -1,0 +1,10 @@
+schema = 1
+project = "example/probe"
+version = "1.0.0"
+
+[modules]
+
+[plugins]
+probe = "./plugins/jdks-probe"
+
+[toolchains.probe]

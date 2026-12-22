@@ -1,8 +1,11 @@
 # Authoring notes
 
-`plugin.lua` plus `lib/` is the whole plugin. It is published as a release asset, one uncompressed
-tar of `plugin.lua` and every `lib/*.lua`, and acquired by a `[plugins]` entry naming
-`daukle/java@<range>`.
+`plugin.lua` and `lib/*.lua` are the whole plugin. It is published as a release asset, one
+uncompressed tar of those, and acquired by a `[plugins]` entry naming `daukle/java@<range>`.
+**Whatever the plugin reads at run time belongs in `lib/`, with no folder below it**: core's example
+harness stages `plugin.lua` and `lib/`, and the asset takes `lib/*.lua`. `test/cases.sh` runs every
+case on that asset, and fails when the asset, the staged files and the committed files differ. `tools/jdks` is a second plugin that maintains the JDK table for this
+repository's own `daukle.toml`, and is not published.
 
 ## What this plugin owns
 
@@ -10,10 +13,12 @@ A `java` toolchain that compiles, tests, runs and packages a JVM project, with i
 a JDK it provisions itself. It generates no file anywhere. Everything it writes into the project is
 written by `javac`, `jar` or the test launcher into `build/daukle/java/`.
 
-It also exports `lib/jdks`, which is the table of pinned Temurin archives. `gradle` and `maven`
-reach it with `daukle.require("java:lib/jdks")` to learn which JDK a host needs; they provision it
-themselves, under their own capability. `lib/launcher` is exported on the same terms and is the
-pinned JUnit Platform console launcher.
+It also exports `lib/jdks`, which picks the JDK archive for a host, a vendor and a version.
+`for_host` returns it, `problem_for_host` says why there is none, `libc_of` recognises a musl host
+and `rows` lists everything a project can name. A dependent plugin reaches it with
+`daukle.require("java:lib/jdks")` and provisions the archive itself, under its own capability.
+`lib/launcher` is exported on the same terms: `jar(feature)` is the pinned JUnit Platform console
+launcher that runs on that feature release.
 
 ## What it does not own
 
@@ -109,33 +114,117 @@ Leaving `roots` out is the remedy.
 **A class name may use only ASCII identifiers.** `javac` accepts more; this plugin's validation
 does not, because Lua's `%a` is ASCII-only under the sandbox's locale.
 
-**`version` must be an exact major version.** `>=17` is refused. This plugin pins its JDKs and does
-not match ranges, because doing so would mean a semver implementation in Lua.
+## Which JDK a project gets
 
-**The pinned majors are 17, 21 and 25, and that is a MEASURED range rather than a taste.** Of 433
-build files under `F:/Documents/GitHub`, **57 declare which JDK has to run the build**: 39 ask for
-17, 7 for 21, 5 for 25, 7 for 8 and 1 for 11. The three pinned here cover **51 of 57**.
+`version` is a feature release (`"21"`) or an exact one (`"21.0.4"`, `"8.0.422"`). A range is
+refused: matching one would mean a semver implementation in Lua. `vendor` says whose build it is,
+and `daukle/jdks/supported.md` lists what every vendor has for every platform.
 
-**The six that are left are the `release` case and no row would serve them.** Asking for JDK 8
-confuses the two axes this plugin keeps apart: `version` is which JDK COMPILES, `release` is which
-bytecode comes OUT, and `javac --release 8` from a modern JDK emits Java 8 classes with Java 8's
-API signatures. `intisy/libs/java-utils` targets Java 8 and builds here on JDK 17 for exactly that
-reason. **A JDK 8 row would be a second way to say something `release` already says**, and it would
-pin a JDK whose own support ended. The refusal names this rather than leaving a user to guess.
+| `version` | which archive |
+| --- | --- |
+| `"21"` | the newest build of the newest release that the vendor still offers for the host |
+| `"21.0.4"` | the first build of it that came to the table: a fixed pin |
+| `"21.0.4+9.1"` | that build, for a version a vendor built again |
 
-**`test/pins.sh` checks every row against the `.sha256.txt` Adoptium publishes**, one small GET
-each, because the e2e cases provision ONE JDK and every other row was asserted by nothing. It is
-gated on `DAUKLE_JAVA_E2E=1` and CI runs it on all three runners. It **fails on a row it cannot
-parse** rather than skipping it, so a digest added in the wrong shape cannot pass by being
-invisible; both that and a wrong digest are exercised as negative controls.
+**An exact version stays where it is on a platform.** A rebuild becomes a row of its own, and a build
+its vendor withdraws stays in the table: a feature release passes over it, an exact version still
+names it, and the acquisition report then says `withdrawn by its vendor` and which rebuild can be
+named instead. The download may be gone all the same.
 
-**`version` may be left out, and then it is 21.** The default is pinned in this plugin and moves
-only with a release of it, which is what makes having one compatible with daukle's reproducibility
-stance at all: a given plugin version always provisions the same JDK, so two machines holding one
-`daukle.toml` and one plugin pin cannot disagree. It is never read from the host and never follows
-whatever is newest. **Raising it is a breaking change** for every project that left the version out,
-so it moves with a major release and not with a patch. The acquisition report always names the
-version that was actually provisioned, so a project on the default can still see which JDK it got.
+**Only a version with its build, `"21.0.4+7"`, is one build everywhere.** Where a vendor rebuilt a
+version for some platforms alone, the exact version is a different build on each: Temurin's 17.0.9 is
+build 9.1 on Windows and 9 elsewhere. And a vendor that adds an older build for a platform later
+moves the exact version on that platform to it, because the older build stands first.
+
+**A feature release differs by platform** where a vendor built its newest release for some alone:
+Temurin's 21 on arm64 Windows is one release behind. The acquisition report names the exact version
+and build.
+
+**`version` is which JDK COMPILES and `release` is which bytecode comes OUT.** `javac --release 8`
+from a modern JDK emits Java 8 classes with Java 8's API signatures, so a library that targets an
+old Java does not need an old JDK. A project that wants the old compiler itself names it.
+
+**`version` may be left out, and then it is 21; `vendor` may be, and then it is Temurin**, which
+builds nearly every platform. Neither default is read from the host, and changing one is a breaking
+change.
+
+**Under a range such as `^2` a feature release, or a version left out, moves by itself.** daukle keeps
+no lock for a plugin range, so the next release of this plugin brings its newer builds to a project
+nobody changed, and two machines can differ until both have it. A project that must keep its JDK
+writes an exact version.
+
+**A release whose table moved a feature release is a minor one at least**, never a patch, and its
+notes list every move, which `jdks:refresh` prints at its end. A move backwards is never ordinary. The
+plugin's own version stands in `daukle.toml`, and a release is a tag of that number.
+
+**Every archive is pinned by the sha256 its vendor publishes.** `lib/jdk_releases.lua` holds the
+rows and nobody writes it by hand:
+
+| command | does |
+| --- | --- |
+| `daukle jdks:refresh --resolve` | reads every vendor's release index over TLS, rewrites the table and the list, and names every row it marked as withdrawn and every feature release that moved |
+| `daukle jdks:check` | offline: both files are byte for byte what a refresh writes for the rows in them, and every address is the vendor's; `test/cases.sh` runs it |
+| `daukle jdks:review` | holds the two files in `proposed/` against this table, and refuses a pull request that `proposed/files.txt` says changes more; `jdks.yml` writes the three and runs it |
+| `daukle jdks:verify` | compares every part of every row with what its vendor publishes now; `jdks.yml` runs it weekly |
+| `daukle jdks:news` | names the Java versions vendors released since the last refresh; `jdks.yml` runs it weekly |
+
+A refresh is refused where a vendor publishes another digest for something already in the table,
+because published bytes do not change; where a vendor's pages list less than nine tenths of what they
+listed, because that is a broken page; and where the newest build of a feature release is no longer
+listed. For the last, look at the vendor's page, and if the build was withdrawn, say so by name:
+`DAUKLE_JDKS_WITHDRAWN="temurin 21.0.13.1"`, several with commas between. All but `jdks:check` need
+`curl` and `tar` on `PATH`. GitHub's API allows 60 requests an hour without a `GITHUB_TOKEN`, and one
+run needs more than half of them.
+
+**A table may only grow.** `jdks:review` lets every old row stay as it is and in its order, but for the
+mark of a withdrawn build and an address its vendor moved with the digest unchanged. A new row must be
+listed by its vendor now, in every part. It stands behind the older builds of its version, and no
+build of that version the vendor lists may be left out, because the first one is the exact version for
+good. No feature release may move backwards, so a pull request with a refresh that was told so by name
+fails here, and a person decides.
+
+**The target branch judges a pull request, not the pull request itself.** `jdks.yml` runs on
+`pull_request_target`: the target branch's workflow, tools and `lib/jdks.lua`, over the proposed files
+read as text. A change to the table comes alone, and every other file is read by a person, because
+this check cannot judge it: it fails on a pull request that changes anything else, such as
+`tools/jdks`, `lib/jdks.lua` or the workflow itself. A direct push to a branch is not reviewed at all.
+
+**A row takes its version from what the vendor states about the build, never from a file name that
+says something else.** Amazon left Java's fourth number out of its names until October 2026, so
+Corretto's comes from the version file of the release's source; IBM's names carry a number of its own,
+so Semeru's comes from the description beside each archive. The folder a JDK is in is read from the
+beginning of the archive itself.
+
+**The table is strings and nothing else**: for each vendor its address shapes with the changing parts
+in braces, and one line per release. What an index says is held against a list of characters and the
+vendor's own address before it is asked for and before it is written. It is about 0.4 MB and grows by
+about 0.1 MB a year, so it reaches the 1 MiB daukle allows a module around 2032. It must stay one
+module, because `daukle/gradle`, which loads it, is at the limit of 64. Writing the digests in base
+64 instead of hexadecimal would take off another third.
+
+**A release newer than the table is refused, not looked up.** The message names what the vendor has
+here and says that a newer one comes with the next version of the plugin. Fetching it from the
+vendor's index instead would provide a JDK no committed digest vouches for, and make one manifest
+mean two compilers on two days.
+
+**Not provided, and why:**
+
+| what | why |
+| --- | --- |
+| BellSoft Liberica | its index publishes sha1 and no sha256 |
+| JetBrains Runtime, Tencent Kona | no index reader is written yet |
+| Corretto releases whose notes give an md5 alone | nothing to pin: all of 15 and 16, and the older updates of 8, 11 and 17 |
+| GraalVM before Java 17.0.7 | its file names do not say which Java release they are |
+| Oracle before 17, and the later updates of 17 and 21 | Oracle asks for a login |
+| 32-bit builds | daukle reports every 32-bit and unusual architecture as `x86`, so none can be told apart |
+
+**A musl host gets a musl build.** daukle tells a plugin the system and not its C library, so a task
+asks `ldd`, which a Linux host needs on `PATH`. `sync` runs no tool, so a vendor without a musl
+build is refused by the first task on such a host and not by `sync`.
+
+**An older JDK's own tools differ, and the plugin follows them.** Java 8 gets `-source` and
+`-target` for `release` and `jar`'s short options, so `jarArgs` for it must be short options too.
+Below Java 17 the tests run on JUnit 5's launcher, because JUnit 6 needs 17.
 
 **The first build downloads roughly 331 MB and reports no progress while it does.** That is daukle's
 open risk, not this plugin's, and it is named here because this is where a user meets it.
@@ -181,7 +270,7 @@ path and formats nothing.
 
 **A build does not depend on the developer's shell.** Five host variables change what a JDK tool
 does, and every tool this plugin runs gets each one the host sets as an empty value. Measured
-2026-11-30 on Windows with the three pinned JDKs (17.0.13, 21.0.5, 25.0.4.1), all three alike:
+2026-11-30 on Windows with Temurin 17.0.13, 21.0.5 and 25.0.4.1, all three alike:
 
 | variable | read by | blank |
 | --- | --- | --- |
@@ -196,14 +285,13 @@ one, which is why the three JVM variables still leave their empty note behind wh
 `ignores-the-hosts-jdk-option-variables` sets four of them to options that fail the build.
 
 **Annotation processing is stated, never left to the JDK's default.** `java:compile` and
-`java:test-compile` pass `-proc:full` first, because the default changed under the same manifest:
-JDK 21 runs a processor it finds on the class path, and JDK 25 runs none unless an option configures
-processing, so a project moving from `version = "21"` to `"25"` had its processors skipped with the
-compile still passing. All three pinned JDKs accept `-proc:full` (17.0.13 lists it although JDK 17's own page does
-not), so one flag serves every row. Measured on all three: a project with no processor gets the same
-class files and the same output, and JDK 21 drops its "Annotation processing is enabled because one
-or more processors were found" note. A `-proc:none` or `-proc:only` in `compileArgs` still wins,
-being later. `runs-annotation-processors-on-jdk-25` is the case.
+`java:test-compile` pass `-proc:full` first from Java 21 on, because the default changed under the
+same manifest: JDK 21 runs a processor it finds on the class path, and JDK 25 runs none unless an
+option configures processing. An older JDK runs it by default and gets no flag, since only late
+updates of each accept it. Measured on 21 and 25: a project with no processor gets the same class
+files and the same output, and JDK 21 drops its "Annotation processing is enabled because one or
+more processors were found" note. A `-proc:none` or `-proc:only` in `compileArgs` still wins, being
+later. `runs-annotation-processors-on-jdk-25` is the case.
 
 ## Resources, and what a jar contains
 
@@ -323,7 +411,7 @@ class in there would ship in the artifact. `java:test` then runs the JUnit Platf
 launcher over `test-classes/`.
 
 **A project declares nothing about the launcher and needs nothing in `testClasspath` to write a
-JUnit 5 test.** `lib/launcher.lua` pins `junit-platform-console-standalone`, which carries the
+JUnit test.** `lib/launcher.lua` pins `junit-platform-console-standalone`, which carries the
 jupiter API, the jupiter engine, the vintage engine, `opentest4j` and `apiguardian` in one jar. It
 is pinned here for the reason the default JDK version is: a given plugin version always runs the
 same launcher. A project that wants a different JUnit puts it in `testClasspath`, where it lands
@@ -350,6 +438,10 @@ nothing discovered under `testSourceRoot`.
   every listed path to exist and be non-empty afterwards, or `expect-task-error.txt`, requiring the
   task to fail carrying that clause; the two are mutually exclusive and a case carrying both fails.
   Its `env.txt`, when present, holds `NAME=value` lines exported for that task only
+- a case's `shipped/` replaces modules of the staged plugin, and one with `tools/` is laid out as
+  this repository with its `repository/` over it, which is how the JDK table is tampered with
+- a case with `not-on.txt` is skipped on the hosts it names, one `uname -sm` a line. It is for a
+  JDK its vendor does not build there: Temurin has no Java 8 for arm64 macOS
 - a case may add `contains.txt` beside `produces.txt`, each line a produced path and a literal that
   must appear in it. **It is for archive ENTRY NAMES**: a zip stores them uncompressed in its
   central directory, so grepping the archive finds them with no `unzip` on the runner. **Entry
@@ -374,9 +466,10 @@ turns no case red on Linux. Running the suite with `DAUKLE_JAVA_E2E=1` on Window
 **The macOS `Contents/Home` path is not covered by the default run**, for the same reason and with
 the same remedy.
 
-**The digests in `lib/jdks.lua` are covered only by the task cases**, so a wrong digest for a
-platform whose task cases are skipped is not detected here. It fails loudly at provisioning time on
-the machine that first uses it.
+**Most rows of the JDK table are never downloaded whole.** `jdks:verify` compares each with its
+vendor; the task cases provision Java 8, 17, 21, 25 and 27. `reads-every-vendors-index` runs each
+vendor's reader over pages recorded once, so a vendor that changes its pages shows in the weekly run
+and not in the suite.
 
 **A user's `compileArgs` can send output into the repository.** `javac` honours the last `-d`, so
 `compileArgs = ["-d", "../../.."]` writes class files outside `build/daukle/java/`. This plugin's
@@ -422,15 +515,6 @@ same entry is a real packaging hazard and this plugin neither detects nor resolv
 
 **No case reads a resource from a jar through a CONSUMER.** A resource being in the archive is not
 the same as a dependent project loading it, and nothing here builds that chain.
-
-**`for_host`'s missing-digest branch is unreachable by any test.** The guard refuses any host and
-version combination the table does not hold, which includes every architecture daukle reports as
-`x86` and every unusual platform it reports as `linux`, on both java versions this plugin pins. Of
-the combinations this plugin means to support, windows/aarch64 on java 17 is the only one Temurin
-simply does not build. `for_host` receives the real host and the host is not injectable through a
-manifest, so no case can reach the guard on any machine this suite runs on. The guard is kept
-regardless: without it, a host the table does not hold would be handed `sha256 = nil` and refused by
-daukle with a message about a missing digest rather than one naming their host and version.
 
 ## Conventions this repository is held to
 

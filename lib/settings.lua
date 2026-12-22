@@ -13,12 +13,11 @@ local function config_of(context)
   return context.toolchain ~= nil and context.toolchain.config or context.config
 end
 
---[[ A default is only compatible with this project's reproducibility stance
-     because it is pinned HERE and moves only with a release of this plugin: a
-     given plugin version always provisions the same JDK, so two machines
-     holding one daukle.toml and one plugin pin cannot disagree. It is not read
-     from the host and never follows "whatever is newest". Changing it is a
-     breaking change for every project that left the version out. D-46. ]]
+--[[ The number is pinned HERE and never read from the host; changing it is a
+     breaking change for every project that left the version out. Which build it
+     stands for moves with this plugin's own releases, and a project that takes
+     the plugin by a range takes those by itself, so only an exact version keeps
+     a JDK. D-46. ]]
 local DEFAULT_VERSION = "21"
 
 local function version_of(context)
@@ -26,11 +25,23 @@ local function version_of(context)
   if version == nil then
     return DEFAULT_VERSION
   end
-  if string.match(version, "^%d+$") == nil then
-    error('a java toolchain version must be an exact major version such as "21", not a range:'
-          .. ' this plugin pins its JDKs and does not match ranges', 0)
+  local update = string.match(version, "^8u(%d+)$")
+  if update ~= nil then error('java "' .. version .. '" is written "8.0.' .. update .. '" here', 0) end
+  if string.match(version .. ".", "^[%d]+%.[%d%.%+]*$") == nil or string.find(version .. ".", "..", 1, true)
+     or string.find(version, "%+.*%+") ~= nil then
+    error('a java toolchain version must be a feature release such as "21" or an exact one such as'
+          .. ' "21.0.4", not a range: this plugin pins its JDKs and does not match ranges', 0)
   end
   return version
+end
+
+--- The vendor a project names, or nil for the one lib/jdks defaults to.
+local function vendor_of(context)
+  local vendor = config_of(context).vendor
+  if vendor ~= nil and type(vendor) ~= "string" then
+    error('"vendor" must name a java vendor as a string, not a ' .. type(vendor), 0)
+  end
+  return vendor
 end
 
 local DEFAULT_SOURCE_ROOT = "src/main/java"
@@ -181,6 +192,7 @@ end
 return {
   config_of = config_of,
   version_of = version_of,
+  vendor_of = vendor_of,
   test_source_root_of = test_source_root_of,
   resource_root_of = resource_root_of,
   test_resource_root_of = test_resource_root_of,

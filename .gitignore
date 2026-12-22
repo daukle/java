@@ -5,3 +5,5 @@
 test/.work/
 build/
 test/.work-examples/
+# What a pull request proposes, put here for daukle jdks:review.
+/proposed/

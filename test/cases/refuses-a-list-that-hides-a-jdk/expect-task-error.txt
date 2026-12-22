@@ -1,0 +1,1 @@
+daukle/jdks/supported.md is not what daukle jdks:refresh writes

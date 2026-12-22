@@ -1,0 +1,1 @@
+no java vendor "adoptium". This plugin provides corretto, graalvm, microsoft, oracle, sapmachine, semeru, temurin, zulu
