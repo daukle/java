@@ -1,6 +1,13 @@
 local jdks = daukle.require("lib/jdks")
 local settings = daukle.require("lib/settings")
 
+--- What the acquisition report calls a JDK, which is the only place a plugin
+--- can say something to the person who builds.
+local function label_of(pick)
+  local build = pick.build ~= "" and "+" .. pick.build or ""
+  return pick.vendor .. " " .. pick.version .. build .. (pick.withdrawn and ", withdrawn by its vendor" or "")
+end
+
 local function provision_jdk(context)
   local pick = jdks.for_host{ os = context.host.os, arch = context.host.arch,
                               libc = jdks.libc_of(context.host.os, daukle.tool, daukle.exec),
@@ -9,7 +16,7 @@ local function provision_jdk(context)
   return daukle.provision{
     url = pick.url,
     sha256 = pick.sha256,
-    as = pick.vendor .. " " .. pick.version,
+    as = label_of(pick),
   }, pick
 end
 

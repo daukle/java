@@ -1,5 +1,5 @@
+local github_listing = daukle.require("lib/github")
 local versions = daukle.require("lib/versions")
-local web = daukle.require("lib/web")
 
 local PLATFORMS = {
   ["linux-x64_bin.tar.gz"] = "linux/x86_64", ["linux-aarch64_bin.tar.gz"] = "linux/aarch64",
@@ -12,14 +12,20 @@ local PLATFORMS = {
 --- does not say which Java 17 it is.
 local ARCHIVE = "^graalvm%-community%-jdk%-([%w%.%-]-)_([%w%-]+_bin%.[%a%.]+)$"
 
-return function(add)
-  for _, release in ipairs(web.github_listing("repos/graalvm/graalvm-ce-builds/releases")) do
+--- The number GraalVM gives a release beside the Java version since it stopped
+--- naming its releases after that alone.
+local function build_of(tag)
+  return string.match(tag, "^graal%-([%d%.]+)$") or ""
+end
+
+return function(web, add)
+  for _, release in ipairs(github_listing(web, "repos/graalvm/graalvm-ce-builds/releases")) do
     for _, asset in ipairs(release.prerelease and {} or release.assets) do
       local name, suffix = string.match(asset.name, ARCHIVE)
       if PLATFORMS[suffix] ~= nil then
-        add{ java = versions.of(string.match(name, "[%d%.]+$")), build = versions.numbers(name),
-             platform = PLATFORMS[suffix], url = asset.browser_download_url,
-             digest_url = asset.browser_download_url .. ".sha256" }
+        add{ version = versions.of(string.match(name, "[%d%.]+$")), build = build_of(release.tag_name),
+             written = { string.match(name, "^(%w+)%-") }, platform = PLATFORMS[suffix],
+             url = asset.browser_download_url, digest_url = asset.browser_download_url .. ".sha256" }
       end
     end
   end

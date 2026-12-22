@@ -1,5 +1,4 @@
 local versions = daukle.require("lib/versions")
-local web = daukle.require("lib/web")
 
 local PAGES = {
   "https://learn.microsoft.com/en-us/java/openjdk/download",
@@ -17,16 +16,18 @@ local PLATFORMS = {
 --- `17.35.1` that is Java 17's first.
 local function parsed_version(text)
   local version, build = string.match(text, "^([%d%.]+)%-(%d+)$")
-  if version ~= nil then return versions.of(version), versions.numbers(build) end
+  if version ~= nil then return versions.of(version), build end
   local numbers = versions.numbers(text)
-  if #numbers == 3 and numbers[2] > 0 then return versions.normalized({ numbers[1] }), { numbers[2], numbers[3] } end
-  if #numbers == 5 and numbers[4] > 3 then
-    return versions.normalized({ table.unpack(numbers, 1, 3) }), { numbers[4], numbers[5] }
+  if #numbers == 3 and numbers[2] > 0 then
+    return versions.normalized({ numbers[1] }), versions.joined({ numbers[2], numbers[3] })
   end
-  return versions.normalized(numbers), { 0 }
+  if #numbers == 5 and numbers[4] > 3 then
+    return versions.normalized({ table.unpack(numbers, 1, 3) }), versions.joined({ numbers[4], numbers[5] })
+  end
+  return versions.normalized(numbers), ""
 end
 
-return function(add)
+return function(web, add)
   local seen = {}
   for _, page in ipairs(PAGES) do
     for url, version, suffix in string.gmatch(web.text(page),
@@ -35,7 +36,7 @@ return function(add)
       if platform ~= nil and not seen[url] then
         seen[url] = true
         local java, build = parsed_version(version)
-        add{ java = java, build = build, platform = platform, url = url, digest_url = url .. ".sha256sum.txt" }
+        add{ version = java, build = build, platform = platform, url = url, digest_url = url .. ".sha256sum.txt" }
       end
     end
   end

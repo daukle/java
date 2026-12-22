@@ -1,0 +1,1 @@
+lib/jdk_releases.lua is not what daukle jdks:refresh writes

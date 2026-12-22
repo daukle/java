@@ -9,3 +9,4 @@ java = "./plugins/java"
 
 [toolchains.java]
 version = "21.0.4"
+main = "com.example.Main"

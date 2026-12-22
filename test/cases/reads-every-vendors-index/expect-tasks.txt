@@ -1,0 +1,8 @@
+probe:reads-corretto
+probe:reads-graalvm
+probe:reads-microsoft
+probe:reads-oracle
+probe:reads-sapmachine
+probe:reads-semeru
+probe:reads-temurin
+probe:reads-zulu

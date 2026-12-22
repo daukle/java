@@ -6,6 +6,11 @@ function versions.numbers(text)
   return numbers
 end
 
+--- Numbers as a build is written: joined by points, or nothing.
+function versions.joined(numbers)
+  return table.concat(numbers, ".")
+end
+
 --- A Java version in the one spelling the table uses: at least three numbers
 --- and no trailing zero beyond them, so `21` and `21.0.0` are one release.
 function versions.normalized(numbers)

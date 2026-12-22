@@ -15,10 +15,11 @@ end
 
 --[[ A default is only compatible with this project's reproducibility stance
      because it is pinned HERE and moves only with a release of this plugin: a
-     given plugin version always provisions the same JDK, so two machines
-     holding one daukle.toml and one plugin pin cannot disagree. It is not read
-     from the host and never follows "whatever is newest". Changing it is a
-     breaking change for every project that left the version out. D-46. ]]
+     given plugin version always provisions the same JDK on the same platform.
+     Two platforms can differ where the vendor built the newest release for one
+     of them alone; an exact version does not. It is not read from the host and
+     never follows "whatever is newest". Changing it is a breaking change for
+     every project that left the version out. D-46. ]]
 local DEFAULT_VERSION = "21"
 
 local function version_of(context)
@@ -26,7 +27,10 @@ local function version_of(context)
   if version == nil then
     return DEFAULT_VERSION
   end
-  if string.match(version .. ".", "^[%d]+%.[%d%.]*$") == nil or string.find(version .. ".", "..", 1, true) then
+  local update = string.match(version, "^8u(%d+)$")
+  if update ~= nil then error('java "' .. version .. '" is written "8.0.' .. update .. '" here', 0) end
+  if string.match(version .. ".", "^[%d]+%.[%d%.%+]*$") == nil or string.find(version .. ".", "..", 1, true)
+     or string.find(version, "%+.*%+") ~= nil then
     error('a java toolchain version must be a feature release such as "21" or an exact one such as'
           .. ' "21.0.4", not a range: this plugin pins its JDKs and does not match ranges', 0)
   end

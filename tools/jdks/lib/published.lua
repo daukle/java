@@ -1,7 +1,7 @@
 local collection = daukle.require("lib/collection")
-local downloads = daukle.require("lib/downloads")
+local sources = daukle.require("lib/sources")
 
-local VENDORS = {
+local READERS = {
   corretto = daukle.require("lib/vendors/corretto"),
   graalvm = daukle.require("lib/vendors/graalvm"),
   microsoft = daukle.require("lib/vendors/microsoft"),
@@ -14,14 +14,8 @@ local VENDORS = {
 
 local published = {}
 
-local function digest_in(text, url)
-  local digest = string.match(text, "^%s*(%x+)")
-  if digest == nil or #digest ~= 64 then error(url .. " holds no sha256", 0) end
-  return string.lower(digest)
-end
-
 --- Fills in the digests that stand in a file of their own.
-local function add_digests(archives)
+local function add_digests(web, archives)
   local asked, urls = {}, {}
   for _, archive in ipairs(archives) do
     if archive.sha256 == nil then
@@ -29,31 +23,31 @@ local function add_digests(archives)
       urls[#urls + 1] = archive.digest_url
     end
   end
-  for index, file in ipairs(downloads.files(urls)) do
-    asked[index].sha256 = digest_in(downloads.text(file), urls[index])
-  end
+  for index, text in ipairs(web.texts(urls)) do asked[index].sha256 = string.match(text, "^%s*(%x+)") end
+  for _, archive in ipairs(archives) do archive.sha256 = string.lower(archive.sha256 or "") end
 end
 
---- What every vendor publishes now, as `vendors[name][java][platform]`. The
---- second result holds the url of every archive listed, those a later build of
---- the same version has replaced included.
-function published.vendors()
-  local vendors, listed = {}, {}
-  for name, add_archives in pairs(VENDORS) do
-    local archives = {}
-    add_archives(function(archive)
-      archives[#archives + 1] = archive
-      listed[archive.url] = true
-    end)
-    if #archives == 0 then error(name .. "'s release index lists no JDK this can read", 0) end
-    vendors[name] = collection.releases_of(archives)
+--- Every archive one vendor publishes now, each with its sha256.
+function published.by_vendor(vendor, web)
+  local archives = {}
+  READERS[vendor](web, function(archive)
+    archive.vendor = vendor
+    archive.written = archive.written or {}
+    archives[#archives + 1] = archive
+  end)
+  if #archives == 0 then error(vendor .. "'s release index lists no JDK this can read", 0) end
+  sources.require_sound(archives, sources.listing_problem)
+  add_digests(web, archives)
+  return collection.distinct(archives)
+end
+
+--- Every archive every vendor publishes now.
+function published.archives(web)
+  local all = {}
+  for vendor in pairs(READERS) do
+    for _, archive in ipairs(published.by_vendor(vendor, web)) do all[#all + 1] = archive end
   end
-  local selected = collection.archives_of(vendors)
-  add_digests(selected)
-  for _, archive in ipairs(selected) do
-    archive.sha256 = digest_in(archive.sha256, archive.url)
-  end
-  return vendors, listed
+  return all
 end
 
 return published

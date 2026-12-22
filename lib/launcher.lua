@@ -33,6 +33,9 @@ local PINS = {
      are not in the jar and are the honest probes. ]]
 --- The launcher for a JDK, by its feature release as a number.
 local function jar(feature)
+  if type(feature) ~= "number" then
+    error("lib/launcher.jar needs the feature release of the JDK the tests run on, such as 21", 0)
+  end
   for _, pin in ipairs(PINS) do
     if feature >= pin.oldest_java then
       return {

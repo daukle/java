@@ -48,6 +48,13 @@ local function read_homes(archives, range, names_of)
   end
 end
 
+--- Java's own build, where a vendor writes it in the folder's name alone, is
+--- kept as one of the words the table shares its templates by.
+local function note_build(archive)
+  local build = string.match(archive.home, "%+([%d%.]+)")
+  if build ~= nil and build ~= archive.build then archive.written[#archive.written + 1] = build end
+end
+
 --- Gives every archive the folder its JDK is in: what `known` (url to home)
 --- holds, else what the archive itself begins with, because the names vendors
 --- chose follow no rule that lasted.
@@ -62,6 +69,7 @@ function homes.add(archives, known)
   end
   read_homes(tars, TAR_BEGINNING, tar_names)
   read_homes(zips, FIRST_ZIP_MEMBER, zip_names)
+  for _, archive in ipairs(archives) do note_build(archive) end
 end
 
 return homes

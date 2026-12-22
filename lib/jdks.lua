@@ -18,6 +18,7 @@ local function numbers_of(version)
   return numbers
 end
 
+--- Whether a version, or a build, comes after another.
 local function is_newer(left, right)
   local left_numbers, right_numbers = numbers_of(left), numbers_of(right)
   for index = 1, math.max(#left_numbers, #right_numbers) do
@@ -38,25 +39,89 @@ local function sorted_keys(set, order)
   return keys
 end
 
-local function provided_vendors()
-  return sorted_keys(RELEASES)
+--- What the table writes in braces for the parts of an address that change
+--- from one release to the next, the ones to prefer first. `written` is what
+--- the vendor's address holds that neither the version nor the build says.
+local function placeholders(version, build, written)
+  local numbers = numbers_of(version)
+  local list = {
+    { name = "v", text = version },
+    { name = "t", text = table.concat({ numbers[1], numbers[2], numbers[3] }, ".") },
+    { name = "f", text = tostring(numbers[1]) },
+    { name = "b", text = build },
+    { name = "p", text = string.match(build, "^%d%f[%D]") and "0" .. build or build },
+    { name = "u", text = tostring(numbers[3]) },
+  }
+  for index, text in ipairs(written) do list[#list + 1] = { name = tostring(index), text = text } end
+  return list
 end
 
-local function features_of(vendor)
-  local features = {}
-  for version in pairs(RELEASES[vendor]) do features[feature_of(version)] = true end
-  return sorted_keys(features, is_newer)
-end
-
---- The releases of a vendor a request's version names, newest first: every
---- one of a feature for `21`, the one release for `21.0.4`.
-local function named_releases(vendor, version)
-  local is_feature = version == feature_of(version)
-  local named = {}
-  for release in pairs(RELEASES[vendor]) do
-    if release == version or (is_feature and feature_of(release) == version) then named[release] = true end
+local function expanded(template, release)
+  local texts = {}
+  for _, placeholder in ipairs(placeholders(release.version, release.build, release.written)) do
+    texts[placeholder.name] = placeholder.text
   end
-  return sorted_keys(named, is_newer)
+  return (string.gsub(template, "{(%w+)}", texts))
+end
+
+--- One line of the table: `<version>+<build> <written>...`, then for each
+--- archive `|<template> <sha256>`, with a `!` behind the template once the
+--- vendor has withdrawn it.
+local function release_of(templates, line)
+  local head = {}
+  for word in string.gmatch(string.match(line, "^[^|]+"), "%S+") do head[#head + 1] = word end
+  local version, build = string.match(head[1], "^([%d.]+)%+?([%d.]*)$")
+  local release = { version = version, build = build, written = { table.unpack(head, 2) }, platforms = {},
+                    archives = {} }
+  for index, mark, sha256 in string.gmatch(line, "|(%d+)(!?) (%x+)") do
+    local platform, url, home = string.match(templates[tonumber(index)], "^(%S+) (%S+) (%S+)$")
+    release.platforms[#release.platforms + 1] = platform
+    release.archives[platform] = { url = url, home = home, sha256 = sha256, withdrawn = mark == "!" }
+  end
+  return release
+end
+
+--- The table, with what was read and looked up in it so far.
+local function catalogue_of(vendors)
+  return { vendors = vendors, read = {}, named = {} }
+end
+
+local SHIPPED = catalogue_of(RELEASES)
+
+--- A vendor's releases, in the table's order: newest version first, and the
+--- builds of one version in the order they came to the table.
+local function releases_of(catalogue, vendor)
+  if catalogue.read[vendor] == nil then
+    local releases = {}
+    for index, line in ipairs(catalogue.vendors[vendor].releases) do
+      releases[index] = release_of(catalogue.vendors[vendor].templates, line)
+    end
+    catalogue.read[vendor] = releases
+  end
+  return catalogue.read[vendor]
+end
+
+local function provided_vendors(catalogue)
+  return sorted_keys(catalogue.vendors)
+end
+
+local function find_named(releases, name)
+  local version, build = string.match(name, "^([%d.]+)%+?([%d.]*)$")
+  local is_feature = name == feature_of(name)
+  local named = {}
+  for _, release in ipairs(releases) do
+    local is_named = is_feature and feature_of(release.version) == name
+      or release.version == version and (build == "" or release.build == build)
+    if is_named then named[#named + 1] = release end
+  end
+  return named
+end
+
+--- Every release of a vendor that `21`, `21.0.4` or `21.0.4+7` names.
+local function named_releases(catalogue, vendor, name)
+  local key = vendor .. " " .. name
+  catalogue.named[key] = catalogue.named[key] or find_named(releases_of(catalogue, vendor), name)
+  return catalogue.named[key]
 end
 
 local function platform_of(request)
@@ -64,78 +129,116 @@ local function platform_of(request)
   return system .. "/" .. request.arch
 end
 
---- The newest release a request names that its host has a build of.
-local function release_for(vendor, request)
-  local platform = platform_of(request)
-  for _, release in ipairs(named_releases(vendor, request.version)) do
-    if RELEASES[vendor][release][platform] ~= nil then return release end
+local function newest_release(releases, platform)
+  local newest = nil
+  for _, release in ipairs(releases) do
+    local archive = release.archives[platform]
+    if archive ~= nil and not archive.withdrawn then
+      if newest == nil or is_newer(release.version, newest.version)
+         or release.version == newest.version and is_newer(release.build, newest.build) then
+        newest = release
+      end
+    end
+  end
+  return newest
+end
+
+local function first_release(releases, platform)
+  for _, release in ipairs(releases) do
+    if release.archives[platform] ~= nil then return release end
   end
   return nil
 end
 
---- " <what> comes from a and b: set "vendor" to one of them", or nothing when
---- no vendor is left to name.
-local function other_vendors(vendor, what, provides)
+--- The release a request gets, or nil. A feature release is its newest build
+--- that the vendor still offers. An exact version is a fixed pin: the build
+--- that came to the table first, whatever was rebuilt or withdrawn since.
+local function release_for(catalogue, vendor, request)
+  local named = named_releases(catalogue, vendor, request.version)
+  local pick = request.version == feature_of(request.version) and newest_release or first_release
+  return pick(named, platform_of(request))
+end
+
+--- What a project writes to get exactly this release on a platform.
+local function name_of(catalogue, vendor, release, platform)
+  local pinned = first_release(named_releases(catalogue, vendor, release.version), platform)
+  if pinned == release then return release.version end
+  return release.version .. "+" .. release.build
+end
+
+local function distinct(releases, value_of)
+  local values = {}
+  for _, release in ipairs(releases) do values[value_of(release)] = true end
+  return table.concat(sorted_keys(values, is_newer), ", ")
+end
+
+local function host_of(request)
+  return request.os .. " " .. request.arch .. (request.libc == "musl" and " musl" or "")
+end
+
+local function other_vendors(catalogue, vendor, request, what)
   local others = {}
-  for _, other in ipairs(provided_vendors()) do
-    if other ~= vendor and provides(other) then others[#others + 1] = other end
+  for _, other in ipairs(provided_vendors(catalogue)) do
+    if other ~= vendor and release_for(catalogue, other, request) ~= nil then others[#others + 1] = other end
   end
-  if #others == 0 then return "" end
+  if #others == 0 then return ". No other vendor here has " .. what .. " for " .. host_of(request) end
   return string.format('. %s comes from %s: set "vendor"', what, table.concat(others, ", "))
 end
 
-local function missing_release_problem(vendor, version)
-  local feature = feature_of(version)
-  local same_feature = named_releases(vendor, feature)
-  local provided = #same_feature == 0 and "It provides " .. table.concat(features_of(vendor), ", ")
-    or "Of java " .. feature .. " it provides " .. table.concat(same_feature, ", ")
+local function features_in(releases)
+  return distinct(releases, function(release) return feature_of(release.version) end)
+end
+
+local function missing_release_problem(catalogue, vendor, request)
+  local feature = feature_of(request.version)
+  local same_feature = named_releases(catalogue, vendor, feature)
+  local provided = #same_feature == 0 and "It provides " .. features_in(releases_of(catalogue, vendor))
+    or "Of java " .. feature .. " it provides " .. distinct(same_feature, function(release) return release.version end)
   return string.format("%s provides no java %s. %s%s. A release published after this version of the"
-                       .. " plugin comes with its next one", vendor, version, provided,
-                       other_vendors(vendor, "java " .. version, function(other)
-                         return #named_releases(other, version) > 0
-                       end))
+                       .. " plugin comes with its next one", vendor, request.version, provided,
+                       other_vendors(catalogue, vendor, request, "java " .. request.version))
 end
 
-local function missing_build_problem(vendor, request)
-  local host = request.os .. " " .. request.arch .. (request.libc == "musl" and " musl" or "")
-  return string.format("%s provides no %s build of java %s%s", vendor, host, request.version,
-                       other_vendors(vendor, "One", function(other)
-                         return release_for(other, request) ~= nil
-                       end))
+local function missing_build_problem(catalogue, vendor, request)
+  local platform = platform_of(request)
+  local built, withdrawn = {}, false
+  for _, release in ipairs(releases_of(catalogue, vendor)) do
+    if release.archives[platform] ~= nil then built[#built + 1] = release end
+  end
+  for _, release in ipairs(named_releases(catalogue, vendor, request.version)) do
+    withdrawn = withdrawn or release.archives[platform] ~= nil
+  end
+  local reason = withdrawn and string.format("%s has withdrawn every %s build of java %s", vendor, host_of(request),
+                                             request.version)
+    or string.format("%s provides no %s build of java %s", vendor, host_of(request), request.version)
+  local provided = #built == 0 and ", nor of any other"
+    or ". There it provides " .. features_in(built)
+  return reason .. provided .. other_vendors(catalogue, vendor, request, "java " .. request.version)
 end
 
---- Why no JDK can be provided for the request, or nil when one can.
----
---- @implNote exists because the plugin sandbox has no pcall, so a dependent
---- plugin cannot ask `for_host` and survive the raise. `for_host` raises
---- exactly this, so the two cannot drift.
---- @return string|nil
-local function problem_for_host(request)
+local function problem_in(catalogue, request)
   local vendor = request.vendor or DEFAULT_VENDOR
-  if RELEASES[vendor] == nil then
+  if catalogue.vendors[vendor] == nil then
     return string.format('no java vendor "%s". This plugin provides %s', vendor,
-                         table.concat(provided_vendors(), ", "))
+                         table.concat(provided_vendors(catalogue), ", "))
   end
-  if #named_releases(vendor, request.version) == 0 then
-    return missing_release_problem(vendor, request.version)
+  if #named_releases(catalogue, vendor, request.version) == 0 then
+    return missing_release_problem(catalogue, vendor, request)
   end
-  if release_for(vendor, request) == nil then return missing_build_problem(vendor, request) end
+  if release_for(catalogue, vendor, request) == nil then return missing_build_problem(catalogue, vendor, request) end
   return nil
 end
 
---- The archive for `{ os, arch, version }` and, optionally, `vendor` and
---- `libc = "musl"`: its `url`, its `sha256`, the JDK's `home` inside it, and
---- the `vendor`, exact `version` and numeric `feature` release it is.
-local function for_host(request)
-  local problem = problem_for_host(request)
+local function archive_in(catalogue, request)
+  local problem = problem_in(catalogue, request)
   if problem ~= nil then error(problem, 0) end
 
   local vendor = request.vendor or DEFAULT_VENDOR
-  local version = release_for(vendor, request)
-  local release = RELEASES[vendor][version]
-  local url_end, home_end, sha256 = table.unpack(release[platform_of(request)])
-  return { url = release.url .. url_end, sha256 = sha256, home = release.home .. home_end,
-           vendor = vendor, version = version, feature = tonumber(feature_of(version)) }
+  local release = release_for(catalogue, vendor, request)
+  local archive = release.archives[platform_of(request)]
+  return { url = expanded(archive.url, release), sha256 = archive.sha256, home = expanded(archive.home, release),
+           vendor = vendor, version = release.version, build = release.build, withdrawn = archive.withdrawn,
+           feature = tonumber(feature_of(release.version)) }
 end
 
 --- "musl" on a Linux host whose C library is musl, or nil.
@@ -151,40 +254,82 @@ local function libc_of(host_os, tool, exec)
   return string.find(answer.stdout, "musl", 1, true) ~= nil and "musl" or nil
 end
 
-local function platforms_of(release)
-  local platforms = {}
-  for _, key in ipairs(sorted_keys(release)) do
-    local system, arch = string.match(key, "^([%l%-]+)/([%w_]+)$")
-    if system ~= nil then
-      local os_name = string.match(system, "^%l+")
-      platforms[#platforms + 1] = { os = os_name, arch = arch, libc = os_name ~= system and "musl" or nil }
-    end
-  end
-  return platforms
+local function host_platform(catalogue, vendor, release, platform)
+  local system, arch = string.match(platform, "^([%l%-]+)/([%w_]+)$")
+  local os_name = string.match(system, "^%l+")
+  local newest = newest_release(named_releases(catalogue, vendor, feature_of(release.version)), platform)
+  return { os = os_name, arch = arch, libc = os_name ~= system and "musl" or nil,
+           withdrawn = release.archives[platform].withdrawn or nil, newest = newest == release or nil }
 end
 
---- What is supported, one row for each exact version of each vendor, newest
---- first: `{ vendor, feature, version, platforms }`, a platform being
---- `{ os, arch }`, with `libc = "musl"` for a musl build. Of the committed
---- table, unless given another in its shape.
-local function rows(releases)
-  releases = releases or RELEASES
+--- What is supported, newest first: one row for everything a project can
+--- write as an exact version of a vendor, `{ vendor, feature, version,
+--- platforms }`. A platform is `{ os, arch }`, with `libc = "musl"` for a musl
+--- build, `newest = true` where the feature release alone gets this row, and
+--- `withdrawn = true` where the vendor no longer offers it. Of the table this
+--- plugin ships, unless given another in its shape.
+local function rows(vendors)
+  local catalogue = vendors ~= nil and catalogue_of(vendors) or SHIPPED
   local listed = {}
-  for _, vendor in ipairs(sorted_keys(releases)) do
-    for _, version in ipairs(sorted_keys(releases[vendor], is_newer)) do
-      listed[#listed + 1] = { vendor = vendor, feature = tonumber(feature_of(version)), version = version,
-                              platforms = platforms_of(releases[vendor][version]) }
+  for _, vendor in ipairs(provided_vendors(catalogue)) do
+    local by_name = {}
+    for _, release in ipairs(releases_of(catalogue, vendor)) do
+      for _, platform in ipairs(release.platforms) do
+        local name = name_of(catalogue, vendor, release, platform)
+        if by_name[name] == nil then
+          by_name[name] = { vendor = vendor, feature = tonumber(feature_of(name)), version = name, platforms = {} }
+          listed[#listed + 1] = by_name[name]
+        end
+        table.insert(by_name[name].platforms, host_platform(catalogue, vendor, release, platform))
+      end
     end
   end
   return listed
 end
 
+--- Every archive of the table in full and in the table's order, for the tasks
+--- that maintain it.
+local function archives()
+  local catalogue, listed = SHIPPED, {}
+  for _, vendor in ipairs(provided_vendors(catalogue)) do
+    for _, release in ipairs(releases_of(catalogue, vendor)) do
+      for _, platform in ipairs(release.platforms) do
+        local archive = release.archives[platform]
+        listed[#listed + 1] = { vendor = vendor, version = release.version, build = release.build,
+                                written = release.written, platform = platform, sha256 = archive.sha256,
+                                url = expanded(archive.url, release), home = expanded(archive.home, release),
+                                withdrawn = archive.withdrawn }
+      end
+    end
+  end
+  return listed
+end
+
+--- Why no JDK can be provided for the request, or nil when one can.
+---
+--- @implNote exists because the plugin sandbox has no pcall, so a dependent
+--- plugin cannot ask `for_host` and survive the raise. `for_host` raises
+--- exactly this, so the two cannot drift.
+--- @return string|nil
+local function problem_for_host(request)
+  return problem_in(SHIPPED, request)
+end
+
+--- The archive for `{ os, arch, version }` and, optionally, `vendor` and
+--- `libc = "musl"`: its `url`, its `sha256`, the JDK's `home` inside it, the
+--- `vendor`, exact `version`, `build` and numeric `feature` release it is, and
+--- whether the vendor has `withdrawn` it.
+local function for_host(request)
+  return archive_in(SHIPPED, request)
+end
+
 return {
   rows = rows,
+  archives = archives,
+  placeholders = placeholders,
   for_host = for_host,
   problem_for_host = problem_for_host,
   libc_of = libc_of,
-  releases = RELEASES,
   is_newer = is_newer,
   default_vendor = DEFAULT_VENDOR,
 }

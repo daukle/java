@@ -67,7 +67,19 @@ stage_plugin() {
   mkdir -p "$1/plugins"
   cp -R "$work/plugin" "$1/plugins/java"
   if [ -d "$1/plugins/jdks-probe" ]; then
-    cp -R "$root/tools/jdks/lib" "$1/plugins/jdks-probe/lib"
+    cp -R "$root/tools/jdks/lib/." "$1/plugins/jdks-probe/lib"
+  fi
+  # A case's shipped/ replaces modules of the plugin, which is how a case has a
+  # table with what the real one does not hold. The maintenance tasks run on a
+  # project laid out as this repository, so such a case gets those files too.
+  if [ -d "$1/shipped" ]; then
+    cp -R "$1/shipped/." "$1/plugins/java"
+  fi
+  if [ -d "$1/tools" ]; then
+    cp "$root/plugin.lua" "$1/plugin.lua"
+    cp -R "$root/lib/." "$1/lib"
+    cp -R "$root/tools/." "$1/tools"
+    cp -R "$1/repository/." "$1"
   fi
 }
 

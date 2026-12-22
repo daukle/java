@@ -1,5 +1,4 @@
 local versions = daukle.require("lib/versions")
-local web = daukle.require("lib/web")
 
 local ARCHIVE_PAGE = "https://www.oracle.com/java/technologies/javase/jdk%d-archive-downloads.html"
 local FIRST_FREELY_LICENSED = 17
@@ -16,7 +15,7 @@ local WITHOUT_DIGEST = {
 
 --- @implNote read from Oracle's own download page, because the archive page of
 --- a feature that does not exist answers 404 and fails the run.
-local function newest_feature()
+local function newest_feature(web)
   local newest = FIRST_FREELY_LICENSED
   local page = web.text("https://www.oracle.com/java/technologies/downloads/")
   for feature in string.gmatch(page, "https://download%.oracle%.com/java/(%d+)/latest/") do
@@ -25,15 +24,15 @@ local function newest_feature()
   return newest
 end
 
-return function(add)
+return function(web, add)
   local seen = {}
-  for feature = FIRST_FREELY_LICENSED, newest_feature() do
+  for feature = FIRST_FREELY_LICENSED, newest_feature(web) do
     for url, version, suffix in string.gmatch(web.text(string.format(ARCHIVE_PAGE, feature)),
         "(https://download%.oracle%.com/java/%d+/archive/jdk%-([%d%.]+)_([%w%-]+_bin%.[%a%.]+))") do
       local platform = PLATFORMS[suffix]
       if platform ~= nil and not seen[url] and not WITHOUT_DIGEST[url] then
         seen[url] = true
-        add{ java = versions.of(version), build = { 0 }, platform = platform, url = url,
+        add{ version = versions.of(version), build = "", platform = platform, url = url,
              digest_url = url .. ".sha256" }
       end
     end
