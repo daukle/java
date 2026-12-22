@@ -9,4 +9,5 @@ java = "./plugins/java"
 
 [toolchains.java]
 version = "8"
+vendor = "corretto"
 main = "com.example.Api"

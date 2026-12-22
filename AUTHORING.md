@@ -381,6 +381,8 @@ nothing discovered under `testSourceRoot`.
   every listed path to exist and be non-empty afterwards, or `expect-task-error.txt`, requiring the
   task to fail carrying that clause; the two are mutually exclusive and a case carrying both fails.
   Its `env.txt`, when present, holds `NAME=value` lines exported for that task only
+- a case with `not-on.txt` is skipped on the hosts it names, one `uname -sm` a line. It is for a
+  JDK its vendor does not build there: Temurin has no Java 8 for arm64 macOS
 - a case may add `contains.txt` beside `produces.txt`, each line a produced path and a literal that
   must appear in it. **It is for archive ENTRY NAMES**: a zip stores them uncompressed in its
   central directory, so grepping the archive finds them with no `unzip` on the runner. **Entry

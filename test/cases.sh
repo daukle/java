@@ -62,6 +62,12 @@ run_case() {
   case_dir=$1
   name=$(basename "$case_dir")
 
+  if [ -f "$case_dir/not-on.txt" ] && grep -qxF "$(uname -sm)" "$case_dir/not-on.txt"; then
+    echo "skip $name: no such JDK is published for $(uname -sm)" >&2
+    skipped=$((skipped + 1))
+    return
+  fi
+
   # daukle.lua too, because a Lua manifest is the one shape that makes
   # daukle.manifest name a file daukle.parse refuses, and the entry tasks are
   # registered from a chunk that reads it.
@@ -76,7 +82,7 @@ run_case() {
            "$sandbox/task.txt" "$sandbox/produces.txt" "$sandbox/contains.txt" \
            "$sandbox/expect-task-error.txt" "$sandbox/expect-output.txt" \
            "$sandbox/expect-tasks.txt" "$sandbox/expect-no-tasks.txt" \
-           "$sandbox/env.txt"
+           "$sandbox/env.txt" "$sandbox/not-on.txt"
     stage_plugin "$sandbox"
 
     if [ -f "$case_dir/expect-error.txt" ]; then
