@@ -1,13 +1,17 @@
 name: JDK downloads
 
-# On a pull request that touches the table, because nobody reads its rows, and weekly, because
-# vendors replace and withdraw downloads and release new versions without a push here.
+# Nobody reads the table's rows, so a pull request to it is judged here: by the target branch's own
+# workflow and tools, which pull_request_target runs, over the two files the pull request proposes.
+# They are read as text and never run, no secret is passed, and the token can only read.
+# Weekly, because vendors replace and withdraw downloads and release new versions without a push.
 on:
-  pull_request:
+  pull_request_target:
     paths:
       - 'lib/jdk_releases.lua'
+      - 'lib/jdks.lua'
       - 'daukle/jdks/**'
       - 'tools/jdks/**'
+      - '.github/workflows/jdks.yml'
   schedule:
     - cron: '23 3 * * 1'
   workflow_dispatch:
@@ -16,10 +20,33 @@ permissions:
   contents: read
 
 jobs:
+  review:
+    if: github.event_name == 'pull_request_target'
+    uses: intisy/workflows/.github/workflows/test.yml@main
+    with:
+      ref: ${{ github.base_ref }}
+      toolchains: cmake
+      timeout_minutes: 120
+      extra_repository: daukle/daukle
+      extra_ref: development
+      extra_path: .daukle
+      cmake_configure: '-S .daukle -B .daukle/build -DCMAKE_BUILD_TYPE=Release'
+      cmake_build: '--build .daukle/build --config Release'
+      cmake_test: ''
+      post_test: >-
+        mkdir -p proposed
+        && git fetch --no-tags --depth=1 origin pull/${{ github.event.pull_request.number }}/head
+        && git show FETCH_HEAD:lib/jdk_releases.lua > proposed/jdk_releases.lua
+        && git show FETCH_HEAD:daukle/jdks/supported.md > proposed/supported.md
+        && .daukle/build/daukle jdks:review
+      apt_packages: libcurl4-openssl-dev
+
   verify:
+    if: github.event_name != 'pull_request_target'
     uses: intisy/workflows/.github/workflows/test.yml@main
     with:
       toolchains: cmake
+      timeout_minutes: 120
       extra_repository: daukle/daukle
       extra_ref: development
       extra_path: .daukle
@@ -30,7 +57,7 @@ jobs:
       apt_packages: libcurl4-openssl-dev
 
   news:
-    if: github.event_name != 'pull_request'
+    if: github.event_name != 'pull_request_target'
     uses: intisy/workflows/.github/workflows/test.yml@main
     with:
       toolchains: cmake
