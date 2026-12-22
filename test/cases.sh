@@ -31,14 +31,41 @@ fail() {
   failed=$((failed + 1))
 }
 
-# This plugin is multi-file, so the whole plugin directory is staged rather
-# than the single plugin.lua the other repositories copy.
+# The asset publish.yml releases, made by its own command, so that every case
+# runs on what a consumer downloads and a file left out of it fails them.
+package_plugin() {
+  command=$(sed -n "s/^ *post_build: '\(.*\)'$/\1/p" "$root/.github/workflows/publish.yml")
+  (cd "$root" && eval "$(echo "$command" | sed 's#dist#test/.work/dist#g')")
+  mkdir -p "$work/plugin"
+  tar -xf "$work/dist/plugin.lua" -C "$work/plugin"
+}
+
+# Core's example harness stages plugin.lua and lib/, the asset is a tar of its
+# own, and a source checkout holds what is committed. One list for all three.
+check_package() {
+  (cd "$work/plugin" && find . -type f | sort) >"$work/published.txt"
+  (cd "$root" && find ./plugin.lua ./lib -type f | sort) >"$work/staged.txt"
+  if ! diff "$work/published.txt" "$work/staged.txt" >&2; then
+    fail "package" "the published asset and the files the examples stage differ"
+    return
+  fi
+  if ! git -C "$root" rev-parse --git-dir >/dev/null 2>&1; then
+    echo "skip package: no git checkout to compare the committed files with" >&2
+    skipped=$((skipped + 1))
+    return
+  fi
+  git -C "$root" archive --worktree-attributes "$(git -C "$root" write-tree)" plugin.lua lib \
+    | tar -tf - | sed -n 's#^\(.*[^/]\)$#./\1#p' | sort >"$work/committed.txt"
+  if ! diff "$work/published.txt" "$work/committed.txt" >&2; then
+    fail "package" "the published asset and the committed files differ"
+    return
+  fi
+  passed=$((passed + 1))
+}
+
 stage_plugin() {
-  mkdir -p "$1/plugins/java"
-  cp "$root/plugin.lua" "$1/plugins/java/plugin.lua"
-  cp -R "$root/lib" "$1/plugins/java/lib"
-  mkdir -p "$1/plugins/java/daukle/jdks"
-  cp "$root/daukle/jdks/releases.lua" "$1/plugins/java/daukle/jdks/releases.lua"
+  mkdir -p "$1/plugins"
+  cp -R "$work/plugin" "$1/plugins/java"
   if [ -d "$1/plugins/jdks-probe" ]; then
     cp -R "$root/tools/jdks/lib" "$1/plugins/jdks-probe/lib"
   fi
@@ -274,6 +301,8 @@ compare_expected() {
 }
 
 rm -rf "$work"
+package_plugin
+check_package
 for case_dir in "$root"/test/cases/*/; do
   [ -d "$case_dir" ] || continue
   run_case "${case_dir%/}"

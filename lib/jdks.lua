@@ -5,7 +5,7 @@
 --- @implNote one table module for every vendor, because daukle loads at most
 --- 64 modules for a plugin and all it requires, and daukle/gradle, which
 --- requires this module, stands at 62.
-local RELEASES = daukle.require("daukle/jdks/releases")
+local RELEASES = daukle.require("lib/jdk_releases")
 
 --- Temurin, which ships every platform but Java 8 on arm64 macOS and most
 --- arm64 Windows builds. Changing it is a breaking change for every project

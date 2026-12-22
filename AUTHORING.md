@@ -1,8 +1,10 @@
 # Authoring notes
 
-`plugin.lua`, `lib/` and `daukle/jdks/releases.lua` are the whole plugin. It is published as a
-release asset, one uncompressed tar of those, and acquired by a `[plugins]` entry naming
-`daukle/java@<range>`. `tools/jdks` is a second plugin that maintains the JDK table for this
+`plugin.lua` and `lib/*.lua` are the whole plugin. It is published as a release asset, one
+uncompressed tar of those, and acquired by a `[plugins]` entry naming `daukle/java@<range>`.
+**Whatever the plugin reads at run time belongs in `lib/`, with no folder below it**: core's example
+harness stages `plugin.lua` and `lib/`, and the asset takes `lib/*.lua`. `test/cases.sh` runs every
+case on that asset, and fails when the asset, the staged files and the committed files differ. `tools/jdks` is a second plugin that maintains the JDK table for this
 repository's own `daukle.toml`, and is not published.
 
 ## What this plugin owns
@@ -127,7 +129,7 @@ builds nearly every platform. Both defaults move only with a release of this plu
 holding one `daukle.toml` and one plugin pin get the same JDK, and changing one is a breaking change.
 They are never read from the host. The acquisition report names the vendor and the exact version.
 
-**Every archive is pinned by the sha256 its vendor publishes.** `daukle/jdks/releases.lua` holds the
+**Every archive is pinned by the sha256 its vendor publishes.** `lib/jdk_releases.lua` holds the
 rows and nobody writes it by hand:
 
 | command | does |
